@@ -1,11 +1,11 @@
 package "cbs" {
-    version "0.1.134"
+    version "0.1.135"
     release 1
     format "cixpkg"
     sources {
         main "cbs" {
-            url "https://git.home.arpa/itdlabs/cix-build-system/archive/v0.1.134.tar.gz"
-            sha256 "94fc4ceefb2bec7de06e103d96d6f2e296af3f42ff732445054f7ac493a7abc9"
+            url "https://git.uk.home.arpa/itdlabs/cix-build-system/archive/v0.1.135.tar.gz"
+            sha256 "3c6ebc85178db389a73c8be13a6d22008169a39cbbb682c288438d12effa3b91"
         }
     }
     requires {
