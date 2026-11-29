@@ -26,6 +26,14 @@ take the value instead (`0` detects, a positive number is used exactly, with no
 cap), which is how to keep the old behaviour: pass `1`. No struct layout
 changed, so `CBS_ABI_VERSION` did not.
 
+The address-space ceiling of a recipe command is 8192 MiB by default, set through
+`limits.address_space_mb` of the execution context, which the standalone entry
+points never set. `cbs_build_standalone_with_limits` and
+`cbs_build_standalone_outputs_with_limits` take the value alongside `jobs`: `0`
+keeps the default, `CBS_LIMIT_UNLIMITED` sets no limit and the command inherits
+what the process has, and a positive number is that many MiB, raised or lowered
+(#324). The existing entry points are unchanged, and no layout changed.
+
 The current artifact is a static archive only: the build produces `libcbs.a`,
 not `libcbs.so`, and there is no plugin-loader protocol in this repository.
 The supported cixd first slice is therefore a parent process invoking the

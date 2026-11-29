@@ -691,8 +691,14 @@ policy and must appear in the diagnostic.
 Every directly executed child also receives resource ceilings before `execve`:
 address space, individual file size, CPU time, open file descriptors, and
 process count. Standalone defaults are 8192 MiB, 16384 MiB, 24 hours, 4096
-descriptors, and 4096 processes respectively. An embedder may provide lower
-ceilings through the execution context. A command timeout also supplies a
+descriptors, and 4096 processes respectively. The composer owns these
+ceilings: an embedder may set any of them through the execution context, and the
+address-space ceiling may also be removed, with `CBS_LIMIT_UNLIMITED`, in which
+case no address-space limit is set and the child inherits what the process has.
+The default exists to bound a runaway build, but address space is not memory:
+V8 and WebAssembly reserve far more than they use (about 10 GiB per
+WebAssembly memory), so a node build can fail at under 1 GiB of real memory under
+the default, and a composer that bounds memory by cgroup should remove it (#324). A command timeout also supplies a
 matching CPU-time ceiling when no explicit CPU limit is provided. CBS reports
 the command failure if a limit is exceeded. These are per-process limits, not a
 filesystem quota; hosted builds must use their container/cgroup disk and

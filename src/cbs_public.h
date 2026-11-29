@@ -207,6 +207,10 @@ typedef struct {
     unsigned long long current_tree_bytes;
     unsigned long long current_tree_files;
     unsigned long long current_artifact_bytes;
+    /* Resource ceilings for a directly executed child.  Zero means the
+     * standalone default.  `address_space_mb` may also be CBS_LIMIT_UNLIMITED,
+     * which sets no address-space limit and leaves the child with whatever the
+     * process already has (#324). */
     struct {
         long address_space_mb;
         long file_size_mb;
@@ -354,6 +358,27 @@ int cbs_build_standalone_outputs_with_jobs(
     const char *, const char *, const CbsPrunePolicy *, const char *,
     const char *, const CbsInputBinding *, size_t, const CbsToolIdentity *,
     size_t, CbsBuildEventSink, void *, char[65], long);
+/* The value of `limits.address_space_mb` that removes the address-space ceiling.
+ * V8 and WebAssembly reserve far more address space than they ever use, so a
+ * build running node can fail at a few hundred MiB of real memory under the 8 GiB
+ * default (#324). The composer, which bounds memory by cgroup, may remove it. */
+#define CBS_LIMIT_UNLIMITED (-1L)
+/* The jobs entry points above plus `address_space_mb`: 0 keeps the 8 GiB
+ * default, CBS_LIMIT_UNLIMITED sets no limit, and a positive value is that many
+ * MiB, raised or lowered as the caller says.  Nothing here changes a signature or
+ * a layout. */
+int cbs_build_standalone_with_limits(
+    const char *, const char *, const char *, const char *,
+    const CbsFetchService *, const char *, CbsFinalizePolicy, void *,
+    const char *, const char *, const CbsPrunePolicy *, const char *,
+    const char *, const CbsInputBinding *, size_t, const CbsToolIdentity *,
+    size_t, CbsBuildEventSink, void *, char[65], long, long);
+int cbs_build_standalone_outputs_with_limits(
+    const char *, const char *, const char *, const char *,
+    const CbsFetchService *, const char *, CbsFinalizePolicy, void *,
+    const char *, const char *, const CbsPrunePolicy *, const char *,
+    const char *, const CbsInputBinding *, size_t, const CbsToolIdentity *,
+    size_t, CbsBuildEventSink, void *, char[65], long, long);
 int cbs_build_package(const char *, const char *, const char *);
 int cbs_kconfig_merge(const char *, const char *, const char *, char *, size_t);
 

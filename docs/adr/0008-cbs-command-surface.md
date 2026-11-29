@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-08-28
 
-## Current implementation note (v0.1.135)
+## Current implementation note (v0.1.136)
 
 This historical command-surface proposal is not the current CLI contract.
 `cbs --help` currently exposes `check`/`validate`, `explain`, `build`,
@@ -38,6 +38,11 @@ change to the decision above:
   `${jobs}` is policy and not an input, so it is not in the build key and
   `fingerprint` and `doctor`, which have no use for it, refuse it with
   `CBS-E1001`. A value that is not a positive integer is `CBS-E1025`, exit 2.
+- `build --limit-address-space-mb N` sets the address-space ceiling of every
+  recipe command to N MiB, and `0` sets none, so a command inherits what CBS has;
+  unset keeps the 8192 MiB default (#324). It is `build` only and not in the build
+  key, like `--jobs`. A value that is not a non-negative integer is `CBS-E1026`,
+  exit 2.
 
 CBS exposes six operations through one internal API and a thin CLI: `check`
 (parse/validate), `build` (produce staged tree), `package` (emit CIXPKG),

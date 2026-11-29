@@ -1,10 +1,10 @@
-# CBS v0.1.106 – v0.1.135, and the licence change
+# CBS v0.1.106 – v0.1.136, and the licence change
 
 For Cix maintainers, recipe authors, and anyone embedding CBS. It covers the
-licence decision of 2026-10-23 and the thirty releases of 2026-10-09 to
-2026-11-29, which closed forty-one tracker issues.
+licence decision of 2026-10-23 and the thirty-one releases of 2026-10-09 to
+2026-11-29, which closed forty-two tracker issues.
 
-Read the eight **Act on this** items if you read nothing else. Items 3 to 8 are
+Read the nine **Act on this** items if you read nothing else. Items 3 to 9 are
 the ones that change what cixd sees from a build it already runs today.
 
 ## Licence and marks
@@ -299,6 +299,37 @@ owner's; it was not changed. The new entry points are
 `cbs_cixpkg_verify_tree_error` and `cbs_cixpkg_write_tree_with_flags_error`, which
 take a buffer for the reason; the existing ones keep their signatures and behave
 as before.
+
+### 9. A composer can raise or remove the address-space ceiling, which node builds need
+
+Every recipe command ran under an 8192 MiB address-space ceiling that nothing
+could change (#324). Address space is not memory: V8 and WebAssembly reserve far
+more than they use. Measured here, on node 23: one WebAssembly memory reserves
+about 10 GiB of address space whatever its declared maximum, so under the 8 GiB
+ceiling not even one can exist, and with a 16 GiB ceiling exactly one does. A
+yarn 4 install, which does its zip work in WebAssembly in the main process and in
+its workers, died at under 1 GiB of real memory ("Committing semi space failed",
+8.3 GiB of virtual size, 0.9 GiB resident) in a 2,611-package Grafana front-end
+build, measured by cix on node 24.21. `NODE_OPTIONS=--disable-wasm-trap-handler`
+drops the guard regions and was tried first, because it needs no change here, but
+V8 still reserves WebAssembly code space and the build died sooner, so it does not
+rescue it. A recipe also cannot raise the ceiling itself: a hard limit needs
+`CAP_SYS_RESOURCE`, which a build does not have.
+
+`build --limit-address-space-mb N` sets the ceiling to N MiB, higher or lower than
+the default, and `0` sets no limit at all. `0` is not infinity: a command inherits
+whatever CBS has, which is what cixd wants, since it bounds memory by cgroup (8
+GiB by default, raised to a recipe's declared `resources { memory }` up to an
+operator ceiling, 12 GiB for Grafana) and measured a peak of 0.9 GiB resident. If
+CBS is itself capped, `0` leaves that cap in place, and a value above an inherited
+hard cap fails the command with a status of 125 and no better explanation, which
+is not improved here. The default is unchanged, so nothing changes for anyone who
+does not pass the option, and it is not in the build fingerprint. A value that is
+not a non-negative integer is `CBS-E1026`. For embedders, `limits.address_space_mb`
+may now be `CBS_LIMIT_UNLIMITED`, and `cbs_build_standalone_with_limits` and
+`cbs_build_standalone_outputs_with_limits` take it with `jobs`; no layout changed.
+**Act on this:** cixd should pass `--limit-address-space-mb 0`; an older engine
+refuses the option as unknown, so pass it only to a build engine at this release.
 
 ## New capability: several packages from one recipe
 
@@ -717,14 +748,14 @@ implementation accepts.
 
 ## Verification
 
-`make -j1 test` is the gate: 55 test groups, run by hand, offline. Every release
+`make -j1 test` is the gate: 56 test groups, run by hand, offline. Every release
 above passed it before the commit, after the commit, and again from the tagged
 checkout. The parser and validation suite is 90 cases, and they also pass under
-TCC bounds instrumentation (`tcc -b`), re-run at v0.1.135.
+TCC bounds instrumentation (`tcc -b`), re-run at v0.1.136.
 
 The broader check is the recipe corpus, which is not in this repository:
-**2933 CPDL definitions across 304 distinct packages, all validating** against
-v0.1.135 at `origin/main` `21d6a23b` on 2026-11-29, up from 1010 and 181 four
+**2964 CPDL definitions across 306 distinct packages, all validating** against
+v0.1.136 at `origin/main` `c263c7a8` on 2026-11-29, up from 1010 and 181 four
 weeks earlier with no shell recipes remaining. The figure moved six times in one
 day on 2026-10-31 and has not stopped, which is why no living document carries
 it and it is quoted only here, in a dated record. Two of the facts the design
@@ -834,7 +865,7 @@ dated, and re-measure anything you are about to depend on.
 ## Where to read more
 
 Each issue has a record under [`docs/reviews/`](reviews/README.md) stating the
-decision, its evidence, and the acceptance criteria met: #282–#322 cover this
+decision, its evidence, and the acceptance criteria met: #282–#324 cover this (#323 is open and has no record)
 run. [ADR-0038](adr/0038-multiple-package-outputs.md) carries the reasoning for
 multiple outputs, including the alternatives rejected. Those records are
 history — they describe the implementation at their close date.

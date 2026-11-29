@@ -10,7 +10,7 @@ work, and [repository status](../repository-status.md) on what this repository
 owns now. The absence of a record does not mean an issue is open — some closed
 without one.
 
-All 179 records, by issue number:
+All 180 records, by issue number:
 
 - [Issue #1 validation: CPDL 1.0 grammar and diagnostics](issue-0001-validation.md)
 - [Issue #2 validation: CPDL lexer, parser, AST, and validator](issue-0002-validation.md)
@@ -191,3 +191,4 @@ All 179 records, by issue number:
 - [Issue #320 validation: $jobs is always 1: context.jobs is hard-coded and cbs_effective_jobs() is never called](issue-0320-validation.md)
 - [Issue #321 validation: A per-command `jobs N` is never checked against $jobs, though the specification says it must not exceed it](issue-0321-validation.md)
 - [Issue #322 validation: build finalizes an artifact that verify then refuses: payload over 1 GiB, with no reason given](issue-0322-validation.md)
+- [Issue #324 validation: A build command's address space is capped at 8 GiB with no way to raise it: node/V8 builds cannot run](issue-0324-validation.md)

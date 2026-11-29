@@ -791,6 +791,7 @@ static void usage(FILE *stream) {
         "      [--command-path DIRS]\n"
         "      [--library-path DIRS]\n"
         "      [--jobs N]                         set ${jobs}; default: the CPU budget\n"
+        "      [--limit-address-space-mb N]       address-space ceiling per command; 0 = none\n"
         "      [--tool-identity NAME@VERSION=MANIFEST_SHA256 ...]\n"
         "  cbs package ROOT --name NAME --version VERSION --release N "
         "--arch ARCH --output FILE [--license SPDX]\n"
@@ -864,11 +865,30 @@ typedef struct {
     const char *report_path;
     /* `${jobs}`: 0 lets CBS choose from the CPU the build may use (#320). */
     long jobs;
+    /* Address-space ceiling: 0 keeps the default, CBS_LIMIT_UNLIMITED sets none,
+     * a positive value is that many MiB (#324). */
+    long address_space_mb;
     CbsInputBinding inputs[32];
     size_t input_count;
     CbsToolIdentity tool_identities[32];
     size_t tool_identity_count;
 } CbsBuildOptions;
+
+/* A plain run of decimal digits that fits in a long, and nothing else: no sign,
+ * no leading space, no suffix.  strtol alone saturates on overflow and accepts
+ * all of those, none of which is "exactly as given" (#320, #324). */
+static int plain_decimal(const char *text, long *out) {
+    char *end = (char *)text;
+    long value = 0;
+
+    errno = 0;
+    if (text[0] >= '0' && text[0] <= '9')
+        value = strtol(text, &end, 10);
+    if (end == text || *end != '\0' || errno == ERANGE)
+        return 0;
+    *out = value;
+    return 1;
+}
 
 static int valid_input_name(const char *name) {
     size_t index;
@@ -1056,6 +1076,8 @@ static int parse_build_options(int argc, char **argv, CbsBuildOptions *options) 
             value = argument + 16;
         else if (strncmp(argument, "--jobs=", 7) == 0)
             value = argument + 7;
+        else if (strncmp(argument, "--limit-address-space-mb=", 25) == 0)
+            value = argument + 25;
         else if (strncmp(argument, "--command-path=", 15) == 0)
             value = argument + 15;
         else if (strncmp(argument, "--library-path=", 15) == 0)
@@ -1075,6 +1097,7 @@ static int parse_build_options(int argc, char **argv, CbsBuildOptions *options) 
                  strcmp(argument, "--prune-policy") == 0 ||
                  strcmp(argument, "--firmware-root") == 0 ||
                  strcmp(argument, "--jobs") == 0 ||
+                 strcmp(argument, "--limit-address-space-mb") == 0 ||
                  strcmp(argument, "--command-path") == 0 ||
                  strcmp(argument, "--report") == 0) {
             if (++index >= argc) {
@@ -1129,20 +1152,26 @@ static int parse_build_options(int argc, char **argv, CbsBuildOptions *options) 
             options->firmware_root = value;
         else if (strcmp(argument, "--jobs") == 0 ||
                  strncmp(argument, "--jobs=", 7) == 0) {
-            char *end = (char *)value;
-            long requested = 0;
-            /* strtol saturates on overflow and accepts a sign and leading
-             * space, none of which is "exactly as given", so only a plain run
-             * of digits that fits is a value. */
-            errno = 0;
-            if (value[0] >= '0' && value[0] <= '9')
-                requested = strtol(value, &end, 10);
-            if (*end != '\0' || requested <= 0 || errno == ERANGE) {
+            long requested;
+            if (!plain_decimal(value, &requested) || requested <= 0) {
                 cli_errorf("build", "CBS-E1025", "cli", 2,
                            "--jobs is not a positive integer: `%s`", value);
                 return 0;
             }
             options->jobs = requested;
+        } else if (strcmp(argument, "--limit-address-space-mb") == 0 ||
+                   strncmp(argument, "--limit-address-space-mb=", 25) == 0) {
+            long megabytes;
+            /* Zero is the one value that is not a size: no ceiling. */
+            if (!plain_decimal(value, &megabytes)) {
+                cli_errorf("build", "CBS-E1026", "cli", 2,
+                           "--limit-address-space-mb is not a non-negative "
+                           "integer: `%s`",
+                           value);
+                return 0;
+            }
+            options->address_space_mb =
+                megabytes == 0 ? CBS_LIMIT_UNLIMITED : megabytes;
         } else if (strcmp(argument, "--command-path") == 0 ||
                  strncmp(argument, "--command-path=", 15) == 0)
             options->command_path = value;
@@ -1790,7 +1819,8 @@ static int build_file(const char *recipe, const char *architecture,
                       const char *report_path,
                       const CbsInputBinding *inputs, size_t input_count,
                       const CbsToolIdentity *tool_identities,
-                      size_t tool_identity_count, long jobs) {
+                      size_t tool_identity_count, long jobs,
+                      long address_space_mb) {
     struct stat status;
     CbsFetchService service;
     CbsBuildEventSink event_sink = NULL;
@@ -1975,7 +2005,7 @@ static int build_file(const char *recipe, const char *architecture,
     (void)cbs_cli_fetch_service_with_ca(&service, fetch_error,
                                         sizeof(fetch_error), ca_file);
     if (output_dir != NULL)
-        result = cbs_build_standalone_outputs_with_jobs(
+        result = cbs_build_standalone_outputs_with_limits(
             recipe, staged, output_dir, architecture, &service, cache,
             finalize_command == NULL ? NULL : run_finalize_command,
             finalize_command == NULL ? NULL : (void *)&finalize_policy,
@@ -1983,9 +2013,10 @@ static int build_file(const char *recipe, const char *architecture,
             prune_policy_path == NULL ? NULL : &prune_policy, command_path,
             library_path, inputs, input_count, tool_identities,
             tool_identity_count, effective_event_sink, effective_event_user,
-            report_path == NULL ? NULL : report_state.report.fingerprint, jobs);
+            report_path == NULL ? NULL : report_state.report.fingerprint, jobs,
+            address_space_mb);
     else
-        result = cbs_build_standalone_with_jobs(
+        result = cbs_build_standalone_with_limits(
             recipe, staged, output, architecture, &service, cache,
             finalize_command == NULL ? NULL : run_finalize_command,
             finalize_command == NULL ? NULL : (void *)&finalize_policy,
@@ -1993,7 +2024,8 @@ static int build_file(const char *recipe, const char *architecture,
             prune_policy_path == NULL ? NULL : &prune_policy, command_path,
             library_path, inputs, input_count, tool_identities,
             tool_identity_count, effective_event_sink, effective_event_user,
-            report_path == NULL ? NULL : report_state.report.fingerprint, jobs);
+            report_path == NULL ? NULL : report_state.report.fingerprint, jobs,
+            address_space_mb);
     if (event_stream != stderr)
         fclose(event_stream);
     if (destination_stream != NULL)
@@ -3033,7 +3065,7 @@ int main(int argc, char **argv) {
                           options.report_path,
                           options.inputs, options.input_count,
                           options.tool_identities, options.tool_identity_count,
-                          options.jobs);
+                          options.jobs, options.address_space_mb);
         free_inputs(&options);
         free_tool_identities(options.tool_identities,
                              options.tool_identity_count);

@@ -1,6 +1,6 @@
 # CBS user manual
 
-This manual describes CBS v0.1.135 and the CPDL 1.0/CIXPKG v2 interfaces shipped
+This manual describes CBS v0.1.136 and the CPDL 1.0/CIXPKG v2 interfaces shipped
 with that release. For an installed system, confirm the binary with
 `cbs --version`; keep the executable, `libcbs.a`, and `cbs/cbs.h` from the same
 release when embedding the library.
@@ -344,6 +344,9 @@ The remaining build options are for callers embedding CBS in a larger system:
                           default is `/usr/lib:/lib:/usr/lib64:/lib64`
 --jobs N                  bind `${jobs}` to N, a positive integer, exactly as
                           given; unset, CBS chooses it (see below)
+--limit-address-space-mb N  set the address-space ceiling of every recipe
+                          command to N MiB; 0 sets none, and the command
+                          inherits what CBS has; default 8192
 ```
 
 `${jobs}` is the concurrency a build may use, and a recipe passes it to its tool
@@ -362,6 +365,20 @@ of it, and inside a container with no cgroup mount it sees only the affinity
 mask. A composer that runs builds side by side, and so knows each one's share,
 should pass `--jobs`. A value that is not a positive integer is
 refused with `CBS-E1025`.
+
+`--limit-address-space-mb N` sets the address-space ceiling every recipe command
+runs under, which is 8192 MiB unless told otherwise. Address space is not memory:
+V8 and WebAssembly reserve far more than they use, about 10 GiB per WebAssembly
+memory whatever its declared size, so a node build such as a yarn 4 install dies
+under the default at under 1 GiB of real memory. A composer that bounds a build's
+memory by cgroup, as cixd does, should pass `0`. `0` sets no limit at all and does
+not set infinity: raising a hard limit needs a capability a build does not have,
+so a command simply inherits what CBS has, and if CBS is itself capped, `0` leaves
+that cap in place. Any other value is that many MiB, higher or lower than the
+default, and a value above a cap CBS inherited fails the command, with a status of
+125 and no better explanation. A value that is not a non-negative integer is
+refused with `CBS-E1026`. Like `${jobs}` it is policy and not an input: it is not
+in the build fingerprint.
 
 `${jobs}` is policy and not an input to the build: it never enters the build
 fingerprint, the manifest or `explain`, so `build`, `fingerprint` and a
@@ -586,6 +603,7 @@ expected versus actual exit status.
 | `CBS-E1023` | 3 | The `--events-file` destination could not be opened or initialised. |
 | `CBS-E1024` | 2 | `--output` and `--output-dir` were both given. |
 | `CBS-E1025` | 2 | `--jobs` is not a positive integer. |
+| `CBS-E1026` | 2 | `--limit-address-space-mb` is not a non-negative integer. |
 | `CBS-E4000` | 3 | A runtime operation or `check` case failed while diagnostics are machine-readable (`--diagnostics=jsonl`). The captured text of the underlying located failure is this envelope's message. |
 
 Codes are append-only: once assigned, a code keeps its meaning, and a new
@@ -1385,7 +1403,8 @@ text, because the target is only the link's contents and is never resolved.
 
 CBS also applies child resource limits before execution. Standalone defaults
 cover address space, individual file size, CPU time, open descriptors, and
-process count; an embedder can lower them through its execution context. These
+process count; the composer can change them through its execution context, and
+`build --limit-address-space-mb` sets or removes the address-space ceiling. These
 limits do not provide an aggregate disk quota, so hosted builds must enforce
 workspace storage through their container or cgroup policy. Ctrl-C is forwarded
 to the active command group and cleaned up through the same reaping path.

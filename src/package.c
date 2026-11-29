@@ -1322,7 +1322,7 @@ static int run_build_pipeline(
     const CbsInputBinding *inputs, size_t input_count,
     const CbsToolIdentity *tool_identities, size_t tool_identity_count,
     CbsBuildEventSink event_sink, void *event_sink_user,
-    char build_fingerprint[65], long jobs) {
+    char build_fingerprint[65], long jobs, long address_space_mb) {
     FILE *f;
     long n;
     char *text;
@@ -1460,6 +1460,9 @@ static int run_build_pipeline(
              * produce different artifacts on different machines. */
             context.jobs = cbs_effective_jobs(
                 jobs > 0 ? jobs : cbs_detect_cpu_budget(NULL), 0, 0);
+            /* A resource ceiling is the composer's policy and not a build
+             * input, like ${jobs}: it is not in the fingerprint. */
+            context.limits.address_space_mb = address_space_mb;
             context.working_directory = build;
             context.command_path = command_path == NULL
                                        ? CBS_DEFAULT_COMMAND_PATH
@@ -1697,7 +1700,7 @@ int cbs_build_standalone_with_events_policy_path_inputs_tool_identities_result(
         recipe, workspace, package_path, NULL, architecture, fetch_service,
         cache_directory, finalize, user, NULL, firmware_root, prune_policy,
         command_path, library_path, inputs, input_count, tool_identities,
-        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0);
+        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0, 0);
 }
 
 /* The entry point above plus `finalize_identity`: what the composer's
@@ -1721,7 +1724,7 @@ int cbs_build_standalone_with_finalizer(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, 0);
+        build_fingerprint, 0, 0);
 }
 
 /* The finalizer entry point plus `jobs` (#320); see cbs_public.h. */
@@ -1741,7 +1744,7 @@ int cbs_build_standalone_with_jobs(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, jobs);
+        build_fingerprint, jobs, 0);
 }
 
 /* The outputs entry point plus `jobs` (#320); see cbs_public.h. */
@@ -1761,7 +1764,47 @@ int cbs_build_standalone_outputs_with_jobs(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, jobs);
+        build_fingerprint, jobs, 0);
+}
+
+/* The jobs entry point plus an address-space ceiling (#324); see cbs_public.h. */
+int cbs_build_standalone_with_limits(
+    const char *recipe, const char *workspace, const char *package_path,
+    const char *architecture, const CbsFetchService *fetch_service,
+    const char *cache_directory, CbsFinalizePolicy finalize, void *user,
+    const char *finalize_identity,
+    const char *firmware_root, const CbsPrunePolicy *prune_policy,
+    const char *command_path, const char *library_path,
+    const CbsInputBinding *inputs, size_t input_count,
+    const CbsToolIdentity *tool_identities, size_t tool_identity_count,
+    CbsBuildEventSink event_sink, void *event_sink_user,
+    char build_fingerprint[65], long jobs, long address_space_mb) {
+    return run_build_pipeline(
+        recipe, workspace, package_path, NULL, architecture, fetch_service,
+        cache_directory, finalize, user, finalize_identity, firmware_root,
+        prune_policy, command_path, library_path, inputs, input_count,
+        tool_identities, tool_identity_count, event_sink, event_sink_user,
+        build_fingerprint, jobs, address_space_mb);
+}
+
+/* The outputs entry point plus the same two values (#324). */
+int cbs_build_standalone_outputs_with_limits(
+    const char *recipe, const char *workspace, const char *output_directory,
+    const char *architecture, const CbsFetchService *fetch_service,
+    const char *cache_directory, CbsFinalizePolicy finalize, void *user,
+    const char *finalize_identity,
+    const char *firmware_root, const CbsPrunePolicy *prune_policy,
+    const char *command_path, const char *library_path,
+    const CbsInputBinding *inputs, size_t input_count,
+    const CbsToolIdentity *tool_identities, size_t tool_identity_count,
+    CbsBuildEventSink event_sink, void *event_sink_user,
+    char build_fingerprint[65], long jobs, long address_space_mb) {
+    return run_build_pipeline(
+        recipe, workspace, NULL, output_directory, architecture, fetch_service,
+        cache_directory, finalize, user, finalize_identity, firmware_root,
+        prune_policy, command_path, library_path, inputs, input_count,
+        tool_identities, tool_identity_count, event_sink, event_sink_user,
+        build_fingerprint, jobs, address_space_mb);
 }
 
 int cbs_build_standalone_outputs(
@@ -1778,7 +1821,7 @@ int cbs_build_standalone_outputs(
         recipe, workspace, NULL, output_directory, architecture, fetch_service,
         cache_directory, finalize, user, NULL, firmware_root, prune_policy,
         command_path, library_path, inputs, input_count, tool_identities,
-        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0);
+        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0, 0);
 }
 
 /* `cbs_build_standalone_outputs` plus the finalizer identity (#303). */
@@ -1798,7 +1841,7 @@ int cbs_build_standalone_outputs_with_finalizer(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, 0);
+        build_fingerprint, 0, 0);
 }
 
 int cbs_build_standalone_with_events_policy_path_inputs_tool_identities(

@@ -106,6 +106,14 @@ with no cgroup mount, should pass `--jobs` from the budget it holds. `--jobs` is
 `build` only; `fingerprint` and `doctor` refuse it, since the key does not
 depend on it.
 
+The address-space ceiling every recipe command runs under is 8192 MiB unless the
+composer says otherwise, and address space is not memory: V8 and WebAssembly
+reserve about 10 GiB per WebAssembly memory however little they use, so a node
+build fails under the default at under 1 GiB resident (#324). A composer that
+bounds builds by cgroup should pass `build --limit-address-space-mb 0`, which
+sets no limit and leaves the command with what CBS has; any other value is that
+many MiB. Neither is in the build key.
+
 The key binds each executable the recipe runs by digest, resolved through the
 approved command path; it does not hash the rest of the path. A firmware root
 and a tool directory are bound by content.

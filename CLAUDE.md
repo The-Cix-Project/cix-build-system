@@ -60,7 +60,7 @@ different project, not a CBS source cache.
 
 ```sh
 make                 # version-check + ./cbs + libcbs.a     (TCC only)
-make -j1 test        # the full gate: 55 test groups, offline-clean
+make -j1 test        # the full gate: 56 test groups, offline-clean
 make clean
 make install PREFIX=/usr/local   # cbs, libcbs.a, cbs/cbs.h, cbs.pc
 ```
@@ -322,7 +322,7 @@ is part of the contract:
   `E4001` corruption, `E4002` destination preparation, `E4003` destination
   exists, `E4004` missing destination parent.
 - `CBS-` is a failure of the *command itself* — usage, a rejected policy file,
-  an unreadable input — `E1001`–`E1024`, plus `E0000` (the emitter's fallback)
+  an unreadable input — `E1001`–`E1026`, plus `E0000` (the emitter's fallback)
   and `E4000` (a runtime failure relayed in machine-readable mode). The table is
   in `docs/user-manual.md` §8.1.
 
@@ -369,7 +369,7 @@ tests assert failure paths.
    `docs/integration-contract.md` + `docs/library.md` (embedders),
    `docs/guides/ci-and-release.md` (maintainers).
 6. `docs/adr/README.md` and `docs/reviews/README.md` — complete generated
-   indexes of all 39 decisions and all 179 validation records. The records are
+   indexes of all 39 decisions and all 180 validation records. The records are
    **historical**: they over-claim scope and describe past state, and absence of
    a record does not mean a ticket is open. Regenerate an index from the
    filesystem rather than hand-editing it when adding to either directory.

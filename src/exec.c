@@ -174,8 +174,12 @@ static int apply_child_limits(const CbsExecutionContext *context,
     long cpu = context->limits.cpu_seconds;
     if (cpu <= 0)
         cpu = timeout_ms > 0 ? (timeout_ms + 999) / 1000 + 1 : 86400;
-    return apply_limit(RLIMIT_AS, context->limits.address_space_mb, 8192,
-                       1024UL * 1024UL) &&
+    /* No address-space limit is set at all, rather than infinity: raising a
+     * hard limit needs CAP_SYS_RESOURCE a build does not have, so the child must
+     * simply inherit what the process already has (#324). */
+    return (context->limits.address_space_mb == CBS_LIMIT_UNLIMITED ||
+            apply_limit(RLIMIT_AS, context->limits.address_space_mb, 8192,
+                        1024UL * 1024UL)) &&
            apply_limit(RLIMIT_FSIZE, context->limits.file_size_mb, 16384,
                        1024UL * 1024UL) &&
            apply_limit(RLIMIT_CPU, cpu, cpu, 1) &&
