@@ -73,7 +73,7 @@ first explicit value. It passes under `tcc -b`.
 
 - A value above a cap CBS itself inherited fails the command with `process exited
   with status 125; expected 0`, which says nothing of why. The cause is the child's
-  `setrlimit` failing. Unchanged here.
+  `setrlimit` failing. Unchanged here; ticketed as #326.
 - Only the address-space ceiling is a composer option. File size, CPU time,
   descriptors and processes are still the defaults for the CLI; nobody has asked.
 - The real Grafana build was not run against this change. cix measured the failure

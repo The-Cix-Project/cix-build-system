@@ -68,7 +68,7 @@ suite also pass under `ulimit -v 8388608`.
 
 ## Not done
 
-- **The post-prune comparison is a backstop.** With the skip working, prune never
+- **The post-prune comparison is a backstop** (ticketed as #328). With the skip working, prune never
   touches a declared file, so removing only that comparison is not caught by any
   test. It does fire when the skip is broken (the first mutation fails the build
   through it), and no other test can reach it.

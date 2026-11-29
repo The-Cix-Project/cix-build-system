@@ -292,9 +292,10 @@ Every refusal of `verify` and `extract` now says why after the same
 digest that does not match, a manifest line that is not a valid entry (with its
 line number). It never echoes anything the artifact contains. Measured: one byte
 over the limit is refused by the writer, exactly 1 GiB is written and verifies,
-and so the two sides agree at the boundary. `list`, `diff` and `inspect` still
-say only that verification failed; they go through a different function and were
-not changed. Whether 1 GiB is the right limit is a format decision and is the
+and so the two sides agree at the boundary. `list` and `diff` still say
+only that verification failed (#327); they go through a different function and were
+not changed. `inspect` does not verify the artifact at all, and an earlier draft of
+this note wrongly counted it among them. Whether 1 GiB is the right limit is a format decision and is the
 owner's; it was not changed. The new entry points are
 `cbs_cixpkg_verify_tree_error` and `cbs_cixpkg_write_tree_with_flags_error`, which
 take a buffer for the reason; the existing ones keep their signatures and behave

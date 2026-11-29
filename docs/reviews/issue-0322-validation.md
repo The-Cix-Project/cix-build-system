@@ -76,9 +76,12 @@ under `tcc -b`.
 
 ## Not done
 
-- `list`, `diff` and `inspect` go through `cbs_read_verified_manifest`, which
-  returns only success or failure, and still print `artifact verification or
-  manifest listing failed` with no reason.
+- `list` and `diff` go through `cbs_read_verified_manifest`, which returns only
+  success or failure, and still print `artifact verification or manifest listing
+  failed` and `... manifest diff failed` with no reason (#327). This record first
+  listed `inspect` as well; that was wrong, found when the gap was ticketed:
+  `inspect` printed digests for an artifact the verifier refuses, so it does not
+  verify at all, and whether it should is a question raised in #327.
 - Four reasons cannot be produced by a test: the file is shorter than expected
   while reading (`ferror`), the manifest cannot be opened (`fmemopen`), the
   sections do not fit in memory, and a manifest line that is empty (a line cannot
