@@ -1219,6 +1219,11 @@ static int verify_file(const char *path) {
 }
 
 /* Print a JSON string with quotes and backslashes escaped. */
+/* qsort comparison for an array of C strings. */
+static int compare_strings(const void *left, const void *right) {
+    return strcmp(*(const char *const *)left, *(const char *const *)right);
+}
+
 static void print_json_string(const char *value) {
     const unsigned char *cursor;
     if (value == NULL) {
@@ -1584,6 +1589,32 @@ static int explain_file(const char *path, int json) {
                     putchar('}');
                 }
             }
+        }
+        /* ADR-0040: the staged files that must reach the artifact byte for
+         * byte, relative to the staged root and sorted, so a composer's
+         * finalize can skip them.  Always an array, empty when none. */
+        fputs("],\"verbatim\":[", stdout);
+        {
+            const char **paths = malloc((package->child_count + 1) *
+                                        sizeof(*paths));
+            size_t count = 0, shown;
+            size_t item;
+            for (item = 0; paths != NULL && item < package->child_count; ++item) {
+                const char *relative;
+                if (package->children[item]->kind != CBS_NODE_VERBATIM)
+                    continue;
+                relative = cbs_verbatim_relative_path(package->children[item]);
+                if (relative != NULL)
+                    paths[count++] = relative;
+            }
+            if (paths != NULL)
+                qsort(paths, count, sizeof(*paths), compare_strings);
+            for (shown = 0; shown < count; ++shown) {
+                if (shown > 0)
+                    putchar(',');
+                print_json_string(paths[shown]);
+            }
+            free(paths);
         }
         /* ADR-0038: always an array, main first, so a consumer reads one
          * shape whether or not the recipe declares an output. */

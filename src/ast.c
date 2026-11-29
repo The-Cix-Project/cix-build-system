@@ -91,3 +91,28 @@ void cbs_token_list_destroy(CbsTokenList *tokens) {
     tokens->count = 0;
     tokens->capacity = 0;
 }
+
+const char *cbs_verbatim_relative_path(const CbsNode *item) {
+    static const char prefix[] = "${dest}/";
+    const char *relative, *part;
+
+    if (item == NULL || item->value == NULL ||
+        strncmp(item->value, prefix, sizeof(prefix) - 1) != 0)
+        return NULL;
+    relative = item->value + sizeof(prefix) - 1;
+    if (relative[0] == '\0' || relative[0] == '/' ||
+        strpbrk(relative, "*?[") != NULL || relative[strlen(relative) - 1] == '/' ||
+        strstr(relative, "${") != NULL)
+        return NULL;
+    /* No `..` component.  This is cbs_validate_stage_path's rule with the
+     * strictest policy, written out because ast.o links into binaries that do
+     * not link runtime.o, where that function lives. */
+    for (part = relative; *part != '\0';) {
+        const char *end = strchr(part, '/');
+        size_t length = end != NULL ? (size_t)(end - part) : strlen(part);
+        if (length == 2 && strncmp(part, "..", 2) == 0)
+            return NULL;
+        part = end != NULL ? end + 1 : part + length;
+    }
+    return relative;
+}

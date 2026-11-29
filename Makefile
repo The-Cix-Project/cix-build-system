@@ -108,6 +108,7 @@ test: $(TARGET) upstream-test recipe-test
 	./tests/privileged-declaration-test.sh ./$(TARGET)
 	./tests/jobs-option-test.sh ./$(TARGET)
 	./tests/limit-option-test.sh ./$(TARGET)
+	./tests/verbatim-test.sh ./$(TARGET)
 	./tests/doctor-test.sh ./$(TARGET)
 	./tests/install-contract-test.sh
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/exec-test.c \

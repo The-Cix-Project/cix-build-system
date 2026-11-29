@@ -1649,6 +1649,24 @@ static CbsNode *parse_privileged(CbsParser *parser) {
     return node;
 }
 
+/* Parse `verbatim file PATH` (ADR-0040): one staged path that must reach the
+ * artifact byte for byte. */
+static CbsNode *parse_verbatim(CbsParser *parser) {
+    CbsToken *keyword = current(parser);
+    CbsToken *value;
+    CbsNode *node;
+
+    advance(parser);
+    consume_word(parser, "file");
+    node = cbs_node_create(CBS_NODE_VERBATIM, keyword->location);
+    value = consume_path(parser);
+    if (value != NULL) {
+        node->value = cbs_duplicate(value->text);
+        node->flag = value->kind;
+    }
+    return node;
+}
+
 /* Parse the next package-level declaration or phase. */
 static CbsNode *parse_package_item(CbsParser *parser) {
     CbsToken *keyword = current(parser);
@@ -1719,6 +1737,8 @@ static CbsNode *parse_package_item(CbsParser *parser) {
         return parse_tools(parser);
     if (is_word(parser, "privileged"))
         return parse_privileged(parser);
+    if (is_word(parser, "verbatim"))
+        return parse_verbatim(parser);
     if (is_word(parser, "output"))
         return parse_output(parser);
     if (phase_word(parser)) {

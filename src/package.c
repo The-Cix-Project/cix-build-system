@@ -1310,6 +1310,95 @@ done:
 /* The pipeline.  `output_directory` writes one canonically named artifact per
  * output; `package_path` names a single artifact and is refused when the
  * recipe declares several (ADR-0038).  Exactly one of the two is given. */
+/* One declared `verbatim file`: its path under the staged root and the digest
+ * of its bytes after the recipe's last phase (ADR-0040). */
+typedef struct {
+    const char *relative;
+    char absolute[4096];
+    char digest[65];
+} VerbatimFile;
+
+/* Record the digest of every declared `verbatim file`, which must by now be one
+ * staged regular file: a missing path, a directory and a symlink are each a
+ * declaration that describes nothing, refused as an unmatched `privileged`
+ * declaration is (#318).  `error` names the path from the recipe itself. */
+static int verbatim_snapshot(const CbsNode *document, const char *dest,
+                             VerbatimFile **files_out, size_t *count_out,
+                             char *error, size_t error_size) {
+    const CbsNode *package;
+    VerbatimFile *files = NULL;
+    size_t count = 0, index;
+    struct stat status;
+
+    *files_out = NULL;
+    *count_out = 0;
+    if (document == NULL || document->child_count != 1)
+        return 1;
+    package = document->children[0];
+    for (index = 0; index < package->child_count; ++index) {
+        const CbsNode *item = package->children[index];
+        const char *relative;
+        VerbatimFile *entry;
+        if (item->kind != CBS_NODE_VERBATIM)
+            continue;
+        relative = cbs_verbatim_relative_path(item);
+        files = realloc(files, (count + 1) * sizeof(*files));
+        if (relative == NULL || files == NULL) {
+            snprintf(error, error_size, "a verbatim declaration cannot be read");
+            free(files);
+            return 0;
+        }
+        entry = &files[count++];
+        entry->relative = relative;
+        if (snprintf(entry->absolute, sizeof(entry->absolute), "%s/%s", dest,
+                     relative) >= (int)sizeof(entry->absolute) ||
+            lstat(entry->absolute, &status) != 0 || !S_ISREG(status.st_mode)) {
+            snprintf(error, error_size,
+                     "verbatim file %s is not a staged regular file", relative);
+            free(files);
+            return 0;
+        }
+        if (!cbs_digest_file(entry->absolute, entry->digest)) {
+            snprintf(error, error_size, "verbatim file %s cannot be read",
+                     relative);
+            free(files);
+            return 0;
+        }
+    }
+    *files_out = files;
+    *count_out = count;
+    return 1;
+}
+
+/* Confirm every declared file still has the bytes the last phase left it, after
+ * `stage`, which is the composer's finalize or CBS's own prune.  The comparison
+ * does not know what either does, only that the file must not have changed. */
+static int verbatim_unchanged(const VerbatimFile *files, size_t count,
+                              const char *stage, char *error,
+                              size_t error_size) {
+    size_t index;
+    struct stat status;
+    char digest[65];
+
+    for (index = 0; index < count; ++index) {
+        if (lstat(files[index].absolute, &status) != 0 ||
+            !S_ISREG(status.st_mode)) {
+            snprintf(error, error_size, "verbatim file %s was removed by %s",
+                     files[index].relative, stage);
+            return 0;
+        }
+        if (!cbs_digest_file(files[index].absolute, digest) ||
+            strcmp(digest, files[index].digest) != 0) {
+            snprintf(error, error_size,
+                     "verbatim file %s was changed by %s after the recipe's "
+                     "last phase",
+                     files[index].relative, stage);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int run_build_pipeline(
     const char *recipe, const char *workspace, const char *package_path,
     const char *output_directory,
@@ -1337,6 +1426,9 @@ static int run_build_pipeline(
     size_t entry_count = 0;
     CbsPrivilegedAllowance *allowances = NULL;
     size_t allowance_count = 0;
+    VerbatimFile *verbatim = NULL;
+    size_t verbatim_count = 0;
+    const char **verbatim_skip = NULL;
     char absolute_root[4096];
     char src[4096], build[4096], dest[4096], cache[4096], manifest[4096],
         manifest_error[512], *package_identity = NULL;
@@ -1501,6 +1593,15 @@ static int run_build_pipeline(
                 ok = 0;
         }
     }
+    /* ADR-0040: what a declared file holds after the last phase is what must
+     * reach the artifact, so it is measured here and compared again after each
+     * step that may rewrite the staged tree. */
+    if (ok && !verbatim_snapshot(document, dest, &verbatim, &verbatim_count,
+                                 manifest_error, sizeof(manifest_error))) {
+        pipeline_manifest_error(recipe, text, document->location, "verbatim",
+                                manifest_error);
+        ok = 0;
+    }
     if (ok && finalize != NULL) {
         ok = finalize(dest, user);
         if (ok)
@@ -1508,12 +1609,33 @@ static int run_build_pipeline(
         else
             pipeline_error(recipe, text, document->location, "finalize",
                            "finalization policy rejected the staged tree");
+        if (ok && !verbatim_unchanged(verbatim, verbatim_count, "finalize",
+                                      manifest_error, sizeof(manifest_error))) {
+            pipeline_manifest_error(recipe, text, document->location,
+                                    "finalize", manifest_error);
+            ok = 0;
+        }
     }
-    if (ok && prune_policy != NULL &&
-        !cbs_prune_staged_tree(dest, prune_policy, &context)) {
-        pipeline_error(recipe, text, document->location, "prune",
-                       "prune policy rejected the staged tree");
-        ok = 0;
+    if (ok && prune_policy != NULL) {
+        size_t skip_index;
+        verbatim_skip = verbatim_count == 0
+                            ? NULL
+                            : malloc(verbatim_count * sizeof(*verbatim_skip));
+        for (skip_index = 0; verbatim_skip != NULL && skip_index < verbatim_count;
+             ++skip_index)
+            verbatim_skip[skip_index] = verbatim[skip_index].relative;
+        if ((verbatim_count != 0 && verbatim_skip == NULL) ||
+            !cbs_prune_staged_tree_except(dest, prune_policy, &context,
+                                          verbatim_skip, verbatim_count)) {
+            pipeline_error(recipe, text, document->location, "prune",
+                           "prune policy rejected the staged tree");
+            ok = 0;
+        } else if (!verbatim_unchanged(verbatim, verbatim_count, "prune",
+                                       manifest_error, sizeof(manifest_error))) {
+            pipeline_manifest_error(recipe, text, document->location, "prune",
+                                    manifest_error);
+            ok = 0;
+        }
     }
     if (ok) {
         fingerprint_context.firmware_root = context.firmware_root;
@@ -1680,6 +1802,8 @@ static int run_build_pipeline(
     cbs_source_set_destroy(&sources);
     if (document)
         cbs_node_destroy(document);
+    free(verbatim_skip);
+    free(verbatim);
     destroy_privileged_allowances(allowances, allowance_count);
     cbs_token_list_destroy(&tokens);
     free(text);

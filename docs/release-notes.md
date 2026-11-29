@@ -1,10 +1,10 @@
-# CBS v0.1.106 – v0.1.137, and the licence change
+# CBS v0.1.106 – v0.1.138, and the licence change
 
 For Cix maintainers, recipe authors, and anyone embedding CBS. It covers the
-licence decision of 2026-10-23 and the thirty-two releases of 2026-10-09 to
-2026-11-29, which closed forty-three tracker issues.
+licence decision of 2026-10-23 and the thirty-three releases of 2026-10-09 to
+2026-11-29, which closed forty-four tracker issues.
 
-Read the nine **Act on this** items if you read nothing else. Items 3 to 9 are
+Read the ten **Act on this** items if you read nothing else. Items 3 to 10 are
 the ones that change what cixd sees from a build it already runs today.
 
 ## Licence and marks
@@ -343,6 +343,41 @@ changes no engine behaviour. The gate is now also run under `ulimit -v 8388608`,
 the release guide says, and passes that way. The same report named a `grep` warning
 in `tests/docs-contract-test.sh` (an escaped dash in an extended regular
 expression), which is fixed.
+
+### 10. `verbatim file`: a staged file the finalize must not rewrite
+
+cix's finalize strips every ELF a package stages, and Claude Code's native binary
+is a runtime with its application embedded in its own ELF and found by fixed
+offsets (#323). Measured by cix: the staged file was 371,429,904 bytes and printed
+`2.1.326 (Claude Code)`; after finalize it was 371,372,712 bytes and printed
+`1.4.4`, the bare runtime. It installs and runs, and reports the wrong version, and
+no check on the file can tell it from one that is safe to strip.
+
+A recipe now says so: `verbatim file "${dest}/usr/bin/claude"` at package level,
+beside `privileged`, repeatable, one non-glob path each (ADR-0040). `cbs explain
+--json` reports the declared paths at top level as `verbatim`, relative to the
+staged root and sorted (`[]` when none). CBS hashes each declared file after the
+last phase and again after the finalize and after its own prune, and fails the
+build, writing no artifact, with `CPDL-E4007`, naming the path and the stage, if the
+bytes changed or the file is gone. `strip-debug` and the archive rules skip declared
+files. A declaration that names a missing path, a directory or a symlink is refused
+the same way, and a glob, a path outside `${dest}`, `..` and an empty path are
+`CPDL-E3004`.
+
+**Act on this.** The finalize command is still run as `CMD STAGED_ROOT` and is
+told nothing else, so cixd reads `verbatim` from `cbs explain` at publish and makes
+its finalize skip those paths; if it does not, the build fails, which is the point,
+because the failure being fixed was silent. **An engine that does not know the
+keyword refuses a recipe that uses it**, so the engine that runs `explain` at
+publish and the engine that runs `build` must both be on this release before any
+recipe declares one. cix's order: this release, then it reaching every `cbs` install
+(builder, control-plane root, floor), then a cix release whose cixd reads `verbatim`,
+and only then the Claude Code recipe. The declaration is part of the recipe, so it
+changes the build fingerprint, and the build and `cbs fingerprint` agree. Measured
+cost: about 1.3 s per hash pass for a 371 MB file, against 22.7 s for the whole
+build. No corpus definition uses the word. The artifact format, the manifest and
+the installed header are unchanged. The design was agreed with cix, and the owner's
+go-ahead reached me through the box's maintainer; he has not read the ADR text.
 
 ## New capability: several packages from one recipe
 
@@ -761,14 +796,14 @@ implementation accepts.
 
 ## Verification
 
-`make -j1 test` is the gate: 56 test groups, run by hand, offline. Every release
+`make -j1 test` is the gate: 57 test groups, run by hand, offline. Every release
 above passed it before the commit, after the commit, and again from the tagged
 checkout. The parser and validation suite is 90 cases, and they also pass under
-TCC bounds instrumentation (`tcc -b`), re-run at v0.1.137.
+TCC bounds instrumentation (`tcc -b`), re-run at v0.1.138.
 
 The broader check is the recipe corpus, which is not in this repository:
-**2966 CPDL definitions across 306 distinct packages, all validating** against
-v0.1.137 at `origin/main` `8f31d3f6` on 2026-11-29, up from 1010 and 181 four
+**2968 CPDL definitions across 306 distinct packages, all validating** against
+v0.1.138 at `origin/main` `c491e3fe` on 2026-11-29, up from 1010 and 181 four
 weeks earlier with no shell recipes remaining. The figure moved six times in one
 day on 2026-10-31 and has not stopped, which is why no living document carries
 it and it is quoted only here, in a dated record. Two of the facts the design
@@ -878,7 +913,7 @@ dated, and re-measure anything you are about to depend on.
 ## Where to read more
 
 Each issue has a record under [`docs/reviews/`](reviews/README.md) stating the
-decision, its evidence, and the acceptance criteria met: #282–#325 cover this (#323 is open and has no record)
+decision, its evidence, and the acceptance criteria met: #282–#325 cover this
 run. [ADR-0038](adr/0038-multiple-package-outputs.md) carries the reasoning for
 multiple outputs, including the alternatives rejected. Those records are
 history — they describe the implementation at their close date.

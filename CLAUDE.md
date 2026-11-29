@@ -60,7 +60,7 @@ different project, not a CBS source cache.
 
 ```sh
 make                 # version-check + ./cbs + libcbs.a     (TCC only)
-make -j1 test        # the full gate: 56 test groups, offline-clean
+make -j1 test        # the full gate: 57 test groups, offline-clean
 make clean
 make install PREFIX=/usr/local   # cbs, libcbs.a, cbs/cbs.h, cbs.pc
 ```
@@ -103,7 +103,7 @@ machine-readable version/ABI/verb manifest. Every failable verb accepts
 src/        the engine (~17k lines C11) and both headers
 tests/      *.c focused tests, *.sh contract tests, fixtures/
 recipes/    zstd.cbs — the one build-tested qualification recipe
-docs/       spec/ (normative), adr/ (39 decisions), guides/, reviews/ (closed-ticket evidence)
+docs/       spec/ (normative), adr/ (40 decisions), guides/, reviews/ (closed-ticket evidence)
 cbs.cbs     CBS's own self-hosting recipe (its pin necessarily lags a release)
 COPYING*    COPYING is GPLv3, COPYING.LESSER the LGPLv3: LGPL-3.0-or-later
 TRADEMARK   the Cix marks policy (TRADEMARK.md), separate from the licence
@@ -202,6 +202,13 @@ guessing: `${name}`, `${version}`,
   `explain` only. An `output`'s own `license`, `requires`, `replaces` and `abi`
   are validated by the same functions as the package's (#313), and an output
   with a `license` containing a newline used to inject a manifest line.
+- A package may declare `verbatim file "${dest}/…"` (ADR-0040, #323): a staged
+  file that must reach the artifact byte for byte, because the composer's finalize
+  strips ELFs and one program breaks when stripped. `explain` lists them (top-level
+  `verbatim`, relative, sorted); the finalize command is not told; CBS hashes each
+  after the last phase and fails the build, no artifact, `CPDL-E4007`, if finalize
+  or prune changed one. `cbs_verbatim_relative_path` is the one place the path is
+  derived.
 - The build fingerprint binds **each executable the recipe runs**, resolved
   through the approved command path, not the contents of the search path
   (#300, v0.1.119). Don't re-add a search-path walk: it was removed because it
@@ -376,7 +383,7 @@ failed on the first Cix host (#325). Before a release, also run
    `docs/integration-contract.md` + `docs/library.md` (embedders),
    `docs/guides/ci-and-release.md` (maintainers).
 6. `docs/adr/README.md` and `docs/reviews/README.md` — complete generated
-   indexes of all 39 decisions and all 181 validation records. The records are
+   indexes of all 40 decisions and all 182 validation records. The records are
    **historical**: they over-claim scope and describe past state, and absence of
    a record does not mean a ticket is open. Regenerate an index from the
    filesystem rather than hand-editing it when adding to either directory.

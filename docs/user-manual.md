@@ -1,6 +1,6 @@
 # CBS user manual
 
-This manual describes CBS v0.1.137 and the CPDL 1.0/CIXPKG v2 interfaces shipped
+This manual describes CBS v0.1.138 and the CPDL 1.0/CIXPKG v2 interfaces shipped
 with that release. For an installed system, confirm the binary with
 `cbs --version`; keep the executable, `libcbs.a`, and `cbs/cbs.h` from the same
 release when embedding the library.
@@ -674,7 +674,7 @@ Package items must appear in this order: identity (`version`, `release`,
 `format`, optional `license` and `abi`), `upstream`, `sources`, `requires`,
 execution
 metadata (`build_image`, `capability`, `toolchain`, `metadata`, `tools`), then
-`privileged` declarations and `output` blocks, then phases.
+`privileged` and `verbatim` declarations and `output` blocks, then phases.
 Each phase is optional and may appear once. Empty phases are allowed
 syntactically but are rarely useful. Declaration order is always `prepare`,
 `configure`, `build`, `check`, `install`; CBS executes `check` after `install`
@@ -937,6 +937,19 @@ and the staged file must agree: a declaration whose path is not staged, is not a
 regular file, or is staged at a different mode fails the build with `CPDL-E4007`
 and writes no artifact, so an allowance that no longer describes the artifact
 cannot linger.
+
+A file that must not be rewritten after the recipe's last phase is declared with
+`verbatim file`, for example `verbatim file "${dest}/usr/bin/claude"`. It is for a
+program the embedder's finalize would break by stripping it, such as one that finds
+an application embedded in its own ELF by fixed offsets. The path must be one
+non-glob path beginning `${dest}/` that names a regular file once the build has
+run; `cbs explain --json` lists the declared paths as `verbatim`, relative to the
+staged root, so a finalize can skip them. CBS records the file's SHA-256 after the
+last phase and again after the finalize and after its own prune, and fails the
+build, writing no artifact, with `CPDL-E4007` and the path and stage if the bytes
+changed or the file is gone. `strip-debug` skips declared files. The declaration
+changes the build fingerprint like any other part of the recipe, and an engine that
+does not know the keyword refuses the recipe.
 
 `copy` is not recursive. `move` stays within the CBS filesystem and does not
 fall back to copy-and-delete across filesystems. `remove tree` is required for

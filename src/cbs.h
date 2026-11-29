@@ -124,6 +124,9 @@ typedef enum {
     CBS_NODE_STAGE,
     /* Explicit package-level authorization for one privileged file mode. */
     CBS_NODE_PRIVILEGED,
+    /* A staged file that must reach the artifact byte for byte (ADR-0040): the
+     * value is the `${dest}/…` path as written. */
+    CBS_NODE_VERBATIM,
     /* One additional package emitted from this build (ADR-0038).  Its name is
      * the output's package name; its children are the file selectors and its
      * own requires, license and replaces. */
@@ -347,6 +350,11 @@ typedef struct {
     int reject_empty;
 } CbsStagePolicy;
 int cbs_validate_stage_path(const char *path, const CbsStagePolicy *policy);
+/* The staged-root-relative path a `verbatim file` declaration names, or NULL
+ * when it does not name one non-glob path beneath `${dest}` (ADR-0040).  The
+ * validator, the build and `explain` all take the path from here, so they cannot
+ * disagree about which file is declared. */
+const char *cbs_verbatim_relative_path(const CbsNode *item);
 typedef struct {
     /* Canonical path relative to the staged package root. */
     const char *path;
@@ -440,6 +448,12 @@ int cbs_build_standalone_with_cache(const char *recipe, const char *workspace,
                                     const char *cache_directory);
 int cbs_prune_policy_load(const char *path, CbsPrunePolicy *policy,
                           char *error, size_t error_size);
+/* `cbs_prune_staged_tree` leaving the staged-root-relative `skip` paths
+ * untouched, which is how a declared `verbatim file` survives strip-debug
+ * (ADR-0040). */
+int cbs_prune_staged_tree_except(const char *root, const CbsPrunePolicy *policy,
+                                 CbsExecutionContext *context,
+                                 const char *const *skip, size_t skip_count);
 int cbs_prune_staged_tree(const char *root, const CbsPrunePolicy *policy,
                           CbsExecutionContext *context);
 /* Build a package and run an embedder policy before manifest generation. */

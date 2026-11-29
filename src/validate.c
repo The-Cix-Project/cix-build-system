@@ -923,6 +923,8 @@ static int package_item_rank(CbsNodeKind kind, const char *name) {
         return 8;
     case CBS_NODE_PRIVILEGED:
         return 9;
+    case CBS_NODE_VERBATIM:
+        return 9;
     case CBS_NODE_OUTPUT:
         return 9;
     case CBS_NODE_PHASE:
@@ -1348,6 +1350,7 @@ static void validate_package(Validator *validator) {
             if (other->kind == item->kind &&
                 item->kind != CBS_NODE_CAPABILITY &&
                 item->kind != CBS_NODE_PRIVILEGED &&
+                item->kind != CBS_NODE_VERBATIM &&
                 /* Outputs are repeatable by design (ADR-0038); a repeated
                  * *name* is caught where output names are checked. */
                 item->kind != CBS_NODE_OUTPUT &&
@@ -1506,6 +1509,26 @@ static void validate_package(Validator *validator) {
                 validation_error(validator, item, "CPDL-E3004",
                                  "privileged file mode must include setuid or setgid");
             break;
+        case CBS_NODE_VERBATIM: {
+            /* ADR-0040.  One staged path, named once: a duplicate would make
+             * the declaration list say more than it means. */
+            size_t earlier;
+            validate_value(validator, item, item->value);
+            if (item->flag != CBS_TOKEN_STRING ||
+                cbs_verbatim_relative_path(item) == NULL)
+                validation_error(validator, item, "CPDL-E3004",
+                                 "verbatim file path must be one non-glob path "
+                                 "beneath ${dest}");
+            for (earlier = 0; earlier < index; ++earlier) {
+                const CbsNode *other = package->children[earlier];
+                if (other->kind == CBS_NODE_VERBATIM && item->value != NULL &&
+                    other->value != NULL &&
+                    strcmp(other->value, item->value) == 0)
+                    validation_error(validator, item, "CPDL-E3002",
+                                     "duplicate verbatim file path");
+            }
+            break;
+        }
         case CBS_NODE_OUTPUT: {
             /* ADR-0038.  An output is a package, so its name obeys the
              * package-name grammar; a duplicate name would make two artifacts

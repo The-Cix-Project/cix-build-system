@@ -153,8 +153,25 @@ static int report_prune(CbsExecutionContext *context, const char *type,
     return result;
 }
 
+/* Is `path`, under `root`, one of the staged-root-relative paths to leave
+ * alone?  A declared `verbatim file` must reach the artifact byte for byte, so
+ * no rule may rewrite it or remove it (ADR-0040). */
+static int is_skipped(const char *root, const char *path,
+                      const char *const *skip, size_t skip_count) {
+    const char *relative = path + strlen(root);
+    size_t index;
+
+    while (*relative == '/')
+        ++relative;
+    for (index = 0; index < skip_count; ++index)
+        if (strcmp(relative, skip[index]) == 0)
+            return 1;
+    return 0;
+}
+
 static int apply_rule(const char *root, const char *rule,
-                      CbsExecutionContext *context, PathList *files) {
+                      CbsExecutionContext *context, PathList *files,
+                      const char *const *skip, size_t skip_count) {
     size_t index;
     size_t matches = 0;
     for (index = 0; index < files->count; ++index) {
@@ -162,7 +179,8 @@ static int apply_rule(const char *root, const char *rule,
         const char *path = files->items[index];
         const char *name = strrchr(path, '/');
         name = name == NULL ? path : name + 1;
-        if (lstat(path, &status) != 0)
+        if (lstat(path, &status) != 0 ||
+            is_skipped(root, path, skip, skip_count))
             continue;
         if (strcmp(rule, "strip-debug") == 0) {
             struct stat before = status;
@@ -239,19 +257,27 @@ int cbs_prune_policy_load(const char *path, CbsPrunePolicy *policy,
     return 1;
 }
 
-int cbs_prune_staged_tree(const char *root, const CbsPrunePolicy *policy,
-                          CbsExecutionContext *context) {
+int cbs_prune_staged_tree_except(const char *root, const CbsPrunePolicy *policy,
+                                 CbsExecutionContext *context,
+                                 const char *const *skip, size_t skip_count) {
     PathList files = {0};
     int ok = 1;
     if (root == NULL || policy == NULL || context == NULL ||
         !collect_files(root, "", &files))
         return 0;
     if (policy->strip_debug)
-        ok = apply_rule(root, "strip-debug", context, &files);
+        ok = apply_rule(root, "strip-debug", context, &files, skip, skip_count);
     if (ok && policy->drop_static_archives)
-        ok = apply_rule(root, "drop-static-archives", context, &files);
+        ok = apply_rule(root, "drop-static-archives", context, &files, skip,
+                        skip_count);
     if (ok && policy->drop_libtool_archives)
-        ok = apply_rule(root, "drop-libtool-archives", context, &files);
+        ok = apply_rule(root, "drop-libtool-archives", context, &files, skip,
+                        skip_count);
     free_paths(&files);
     return ok;
+}
+
+int cbs_prune_staged_tree(const char *root, const CbsPrunePolicy *policy,
+                          CbsExecutionContext *context) {
+    return cbs_prune_staged_tree_except(root, policy, context, NULL, 0);
 }

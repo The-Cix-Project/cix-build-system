@@ -106,11 +106,11 @@ build_image    file           member         resources      truncate
 capability     files          memory         run            until
 case           for            metadata       runtime        upstream
 cd             forbids        mkdir          same_as        url
-check          format         mode           sha256         verify
-checksums      from           move           signature      version
-chmod          glob           needs          signed-tag     whitespace
-compiler       headers        nonempty       source         write
-config         in             on_fail        sources
+check          format         mode           sha256         verbatim
+checksums      from           move           signature      verify
+chmod          glob           needs          signed-tag     version
+compiler       headers        nonempty       source         whitespace
+config         in             on_fail        sources        write
 configure      input          origin         stage
 contains       insert         output         stderr
 ```
@@ -257,6 +257,7 @@ package-item = version-declaration
              | upstream-declaration
              | metadata-declaration
              | privileged-declaration
+             | verbatim-declaration
              | output-declaration
              | prepare-phase
              | configure-phase
@@ -278,6 +279,7 @@ resources-declaration    = "resources", "{", { resource-item }, "}" ;
 resource-item            = "memory", string ;
 privileged-declaration   = "privileged", "file", path-value,
                            "mode", mode ;
+verbatim-declaration     = "verbatim", "file", path-value ;
 upstream-declaration     = "upstream", string, [ "{", { upstream-item }, "}" ] ;
 upstream-item            = "tag", string
                          | "source", string
@@ -410,11 +412,12 @@ plus `.cixpkg`. Artifact metadata and its digest input contain the same
 canonical text rather than independently reconstructing identity fields.
 
 Each package-level declaration may appear at most once, except that
-`capability` and `privileged-declaration` may be repeated. Package items must
-appear in the canonical order shown by `package-item`: identity, upstream,
-sources, requirements, replacements, execution metadata (including privileged-file
-allowances), then the five phases. An omitted optional item does not affect the
-order of later items. A `privileged-declaration` therefore belongs directly in
+`capability`, `privileged-declaration` and `verbatim-declaration` may be repeated.
+Package items must appear in the canonical order shown by `package-item`:
+identity, upstream, sources, requirements, replacements, execution metadata
+(including privileged-file allowances and verbatim files), then the five phases.
+An omitted optional item does not affect the order of later items. A
+`privileged-declaration` or `verbatim-declaration` therefore belongs directly in
 the package body before the first phase, not inside a phase block.
 
 Package names must match:
@@ -770,6 +773,35 @@ is rejected during manifest construction, and so is every declaration with no
 matching entry: a path that is not staged, is not a regular file, or is staged at
 a different mode (`CPDL-E4007`, since v0.1.133). The mode is retained in the typed
 manifest for installer policy decisions.
+
+A package may declare that a staged file must reach the artifact byte for byte:
+
+```cbs
+verbatim file "${dest}/usr/bin/claude"
+```
+
+Some programs are not safe to rewrite after they are built. One whose application
+is embedded in its own ELF and found by fixed offsets installs, runs, and reports
+the wrong version once an embedder's finalize strips it, and no check on the file
+can tell it from one that is safe to strip. The declaration says so in the recipe,
+which is where the knowledge is. The path must be one non-glob path beginning
+`${dest}/`, free of `..`, and is declared once. When the staged tree is complete,
+after the last phase, the path must name one regular file: a missing path, a
+directory and a symlink are each refused with `CPDL-E4007`, as an unmatched
+`privileged` declaration is. CBS then records the file's SHA-256 and compares it
+again after the embedder's finalize and after CBS's own prune. If it differs at
+either point, or the file is gone, the build fails with `CPDL-E4007`, names the
+path and the stage, and writes no artifact. The comparison does not know what a
+finalizer does, only that the file must not change. `strip-debug` and the archive
+rules skip declared paths.
+
+`cbs explain --json` reports the declared paths at top level as `verbatim`:
+relative to the staged root, sorted, and an empty array when there are none, so an
+embedder can read them before a build and have its finalize skip them. The finalize
+command is still run as `CMD STAGED_ROOT` with no other argument, and the manifest
+does not carry the declaration, since the per-file digest already fixes the bytes.
+A declaration is part of the recipe and so changes the build fingerprint. An engine
+that does not know the keyword refuses a recipe that uses it. See ADR-0040.
 
 Paths are interpreted by CBS, never by a shell. A glob selector is evaluated by
 CBS using the CPDL glob rules in section 4.7. A non-glob selector always denotes

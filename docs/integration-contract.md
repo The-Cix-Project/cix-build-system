@@ -106,6 +106,17 @@ with no cgroup mount, should pass `--jobs` from the budget it holds. `--jobs` is
 `build` only; `fingerprint` and `doctor` refuse it, since the key does not
 depend on it.
 
+A recipe may declare staged files that must reach the artifact byte for byte,
+`verbatim file "${dest}/usr/bin/claude"` (ADR-0040, #323). `cbs explain --json`
+reports them as a top-level `verbatim` array, relative to the staged root, sorted,
+`[]` when there are none, and that is the only channel: the finalize command is
+still run as `CMD STAGED_ROOT` and is not told. A composer's finalize should skip
+those paths. If it changes or removes one anyway, or CBS's own prune does, the
+build fails with `CPDL-E4007`, names the path and the stage, and writes no
+artifact. An engine that does not know the keyword refuses a recipe that uses it,
+so the engine that runs `explain` at publish and the engine that runs `build` must
+both be on a release that has it before any recipe declares one.
+
 The address-space ceiling every recipe command runs under is 8192 MiB unless the
 composer says otherwise, and address space is not memory: V8 and WebAssembly
 reserve about 10 GiB per WebAssembly memory however little they use, so a node
