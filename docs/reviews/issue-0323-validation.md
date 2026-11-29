@@ -2,7 +2,8 @@
 
 Reported by cix on 2026-11-28. The design is ADR-0040, agreed with the Cix
 maintainer on the platform side; the owner's go-ahead reached me through the box's
-maintainer, and he has not read the ADR text.
+maintainer, and he has not read the ADR text. When asked afterwards, in plain words,
+whether it was as he wanted it, he answered "Yes continue" (2026-11-29, relayed).
 
 ## The defect
 

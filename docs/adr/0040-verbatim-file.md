@@ -3,7 +3,11 @@
 - Status: **Accepted**, 2026-11-29, on the owner's instruction, relayed through the
   box's maintainer, to get this unblocked now. The owner has seen a summary and not
   this text, and can supersede it. The platform side was confirmed by the Cix
-  maintainer (section 6).
+  maintainer (section 6). Later the same day the owner was asked the plain-words
+  question "is ADR-0040 as you want it: yes or no" (mark a file byte for byte, one
+  path at a time, no wildcards, the build fails if packaging changes it) and
+  answered "Yes continue", relayed verbatim by the box's maintainer. He has still
+  not read the text itself.
 - Date: 2026-11-29
 - Issue: cix-build-system#323
 
