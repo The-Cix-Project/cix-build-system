@@ -702,7 +702,7 @@ static int validate_file(const char *path) {
 
 /* Report extraction failures against the object that actually failed. */
 static int extract_file(const char *artifact, const char *destination) {
-    char parent[4096];
+    char parent[4096], reason[256];
     char *slash;
     struct stat status;
 
@@ -752,9 +752,12 @@ static int extract_file(const char *artifact, const char *destination) {
                    "extraction destination parent is not a directory");
         return 4;
     }
-    if (!cbs_cixpkg_verify_tree(artifact, NULL, 0)) {
+    if (!cbs_cixpkg_verify_tree_error(artifact, NULL, 0, reason,
+                                      sizeof(reason))) {
         cli_errorf(artifact, "CIXPKG-E4001", "artifact", 4,
-                   "artifact verification failed");
+                   reason[0] != '\0' ? "artifact verification failed: %s"
+                                     : "artifact verification failed%s",
+                   reason);
         return 4;
     }
     if (!cbs_cixpkg_extract(artifact, destination)) {
@@ -1173,10 +1176,13 @@ static int parse_build_options(int argc, char **argv, CbsBuildOptions *options) 
 
 /* Verify one CIXPKG artifact and print its identity. */
 static int verify_file(const char *path) {
-    char identity[129];
-    if (!cbs_cixpkg_verify_tree(path, identity, sizeof(identity))) {
+    char identity[129], reason[256];
+    if (!cbs_cixpkg_verify_tree_error(path, identity, sizeof(identity), reason,
+                                      sizeof(reason))) {
         cli_errorf(path, "CIXPKG-E4001", "artifact", 4,
-                   "artifact verification failed");
+                   reason[0] != '\0' ? "artifact verification failed: %s"
+                                     : "artifact verification failed%s",
+                   reason);
         return 4;
     }
     printf("%s: verified CIXPKG (identity=%s)\n", path, identity);

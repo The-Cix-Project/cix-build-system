@@ -1624,11 +1624,20 @@ static int run_build_pipeline(
             struct stat artifact;
             if (lstat(out->manifest_path, &artifact) != 0)
                 continue;
-            if (!cbs_cixpkg_write_tree_with_flags(out->manifest_path, dest,
-                                                  out->artifact_path,
-                                                  out->identity, flags)) {
-                pipeline_error(recipe, text, document->location,
-                               "package output", "cannot write CIXPKG output");
+            if (!cbs_cixpkg_write_tree_with_flags_error(
+                    out->manifest_path, dest, out->artifact_path,
+                    out->identity, flags, manifest_error,
+                    sizeof(manifest_error))) {
+                /* A refusal the writer can name is a packaging-policy refusal,
+                 * like an unsafe mode, and is reported as one; anything else
+                 * is still a failure to write. */
+                if (manifest_error[0] != '\0')
+                    pipeline_manifest_error(recipe, text, document->location,
+                                            "package output", manifest_error);
+                else
+                    pipeline_error(recipe, text, document->location,
+                                   "package output",
+                                   "cannot write CIXPKG output");
                 ok = 0;
                 break;
             }

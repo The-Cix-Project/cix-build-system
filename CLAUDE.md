@@ -60,7 +60,7 @@ different project, not a CBS source cache.
 
 ```sh
 make                 # version-check + ./cbs + libcbs.a     (TCC only)
-make -j1 test        # the full gate: 54 test groups, offline-clean
+make -j1 test        # the full gate: 55 test groups, offline-clean
 make clean
 make install PREFIX=/usr/local   # cbs, libcbs.a, cbs/cbs.h, cbs.pc
 ```
@@ -149,8 +149,12 @@ recipe → cbs_lex → cbs_parse → cbs_validate → cbs_build_plan
        → cbs_prepare_sources (fetch, verify SHA-256, extract)
        → cbs_execute_plan → cbs_execute_block → run / filesystem ops
        → finalize callback → prune policy
-       → cbs_manifest_collect/_write → cbs_cixpkg_write_tree → verify
+       → cbs_manifest_collect/_write → cbs_cixpkg_write_tree
 ```
+
+`build` does not verify the artifact it writes; `cbs verify` is a separate verb
+and a composer runs it. So whatever the verifier would refuse, the writer must
+refuse first, which is why both share `CBS_CIXPKG_SECTION_MAX` (#322).
 
 Workspace roots are `WS/{src,build,dest,cache,tmp}`, created at mode 0700.
 
@@ -365,7 +369,7 @@ tests assert failure paths.
    `docs/integration-contract.md` + `docs/library.md` (embedders),
    `docs/guides/ci-and-release.md` (maintainers).
 6. `docs/adr/README.md` and `docs/reviews/README.md` — complete generated
-   indexes of all 39 decisions and all 178 validation records. The records are
+   indexes of all 39 decisions and all 179 validation records. The records are
    **historical**: they over-claim scope and describe past state, and absence of
    a record does not mean a ticket is open. Regenerate an index from the
    filesystem rather than hand-editing it when adding to either directory.
@@ -425,9 +429,10 @@ Note the recent tags deviate from the canonical flow — v0.1.101–105 fold the
 guide.
 
 Moving the `cbs.cbs` self-hosting pin is a **separate, later** commit: fetch
-`https://git.home.arpa/itdlabs/cix-build-system/archive/v0.1.N.tar.gz` (private
-Gitea, needs `curl -sk -H "Authorization: token …"`; Gitea archives are
-byte-stable), sha256 it, update `version`/`url`/`sha256`, then
+`https://git.uk.home.arpa/itdlabs/cix-build-system/archive/v0.1.N.tar.gz` (the
+forge; `curl --cacert /home/osakka/.site-ca.pem -H "Authorization: token …"`;
+Gitea archives are byte-stable, and were re-checked across the 2026-11 forge
+replacement), sha256 it, update `version`/`url`/`sha256`, then
 `./cbs validate cbs.cbs` and `sh tests/recipe-metadata-test.sh cbs.cbs`. The pin
 necessarily lags, because the tagged archive contains the recipe — the copy
 inside the `v0.1.N` archive still pins `v0.1.N-1`. Nothing *enforces* one
@@ -439,9 +444,14 @@ There is no CI configuration in this repository; the gate is run locally.
 
 ## Backlog
 
-Tickets live in a private Gitea at `https://git.home.arpa/itdlabs/cix-build-system`
-(use `curl -sk`; the cert is untrusted and anonymous requests get 404, never
-401). The per-ticket loop: fix + tests + `docs/reviews/issue-NNNN-validation.md`
+Tickets live on the Cix forge at `https://git.uk.home.arpa/itdlabs/cix-build-system`
+(Gitea 1.25). It replaced the legacy forge on 2026-11-28, and `git.home.arpa` now
+resolves to the same instance. Verify with `curl --cacert /home/osakka/.site-ca.pem`,
+never `-k`. The legacy forge's tokens are unknown to it, so a bad or old token is
+`401 invalid username, password or token`; the current one is in
+`/home/osakka/newgitea_tok.txt`, and the forge is maintained by the `migration-assistance`
+session, which is the one to ask about it. Anonymous reads of the issues work;
+commenting and closing use the token. The per-ticket loop: fix + tests + `docs/reviews/issue-NNNN-validation.md`
 using the real ticket title + an entry in `docs/reviews/README.md` (regenerate
 it with the command in the release guide's "Closing a ticket", which is tested
 to reproduce the file byte for byte) + a commit saying `Resolves #N` + push + a

@@ -12,6 +12,14 @@ the correct state until a helper has an approved exception record.
 ADR-0004 requires a review quarterly and at every release. Each entry records
 its date, the search scope, what matched, and the decision.
 
+- 2026-11-29 (v0.1.135): the same searches again. `src/`: no `helper` node kind
+  or keyword (0). Grammar: no `helper` production (0). The corpus at
+  `origin/main` `21d6a23b`, 2933 definitions across 304 packages: 0 with a
+  `helper` operation, and the word in 135 recipes. Not individually read: the
+  count rose from 127, and every earlier entry found each occurrence to be
+  ordinary prose. Trackers: #142 and #151 as assessed below, and #322 and #323,
+  this repository's own tickets, neither a helper request. No cix issue was
+  checked this time. Decision: registry remains empty.
 - 2026-11-21 (v0.1.134): the same searches again. `src/`: no `helper` node kind
   or keyword (0). Grammar: no `helper` production (0). The corpus at
   `origin/main` `0cbf48ce`, 2628 definitions across 264 packages: 0 with a

@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,20 @@
 /* Identity occupies header bytes 160-223; byte 224 is the metadata flags. */
 #define CIXPKG_IDENTITY_MAX 64
 #define CIXPKG_FLAG_FINALIZED CBS_CIXPKG_FLAG_FINALIZED
+
+/* Record why a section or an artifact was refused and return 0.  Every phrase is
+ * fixed text and numbers: an artifact is hostile input, so nothing it contains,
+ * a path or a key, is ever echoed into a diagnostic. */
+static int refuse(char *error, size_t error_size, const char *format, ...) {
+    va_list arguments;
+
+    if (error != NULL && error_size > 0) {
+        va_start(arguments, format);
+        vsnprintf(error, error_size, format, arguments);
+        va_end(arguments);
+    }
+    return 0;
+}
 
 /* Parse an octal mode retained in the typed manifest. Manifest construction
  * applies the privileged-file allowlist before this reader sees the mode. */
@@ -146,12 +161,16 @@ static int append_blob(unsigned char **data, size_t *size, size_t *capacity,
     return 1;
 }
 
-/* Concatenate regular-file bytes in canonical manifest order. */
+/* Concatenate regular-file bytes in canonical manifest order.  The payload is
+ * refused as soon as it passes CBS_CIXPKG_SECTION_MAX, the size the verifier
+ * accepts, and before the file that would pass it is opened, so an artifact that
+ * could never be read is not built, compressed and finalized first (#322). */
 static int make_payload(const char *manifest, const char *root,
-                        unsigned char **payload, size_t *payload_size) {
+                        unsigned char **payload, size_t *payload_size,
+                        char *error, size_t error_size) {
     FILE *file;
     char line[8192], type, mode[32], digest[65], relative[4096], path[4096];
-    unsigned long long size;
+    unsigned long long size, declared = 0;
     size_t capacity = 0;
     /* Keep an addressable zero-length payload so its digest is well-defined
      * for a caller-assembled tree containing directories only. */
@@ -169,12 +188,27 @@ static int make_payload(const char *manifest, const char *root,
                    digest, relative) != 4 ||
             size > SIZE_MAX ||
             snprintf(path, sizeof(path), "%s/%s", root, relative) >=
-                (int)sizeof(path) ||
-            !append_blob(payload, payload_size, &capacity, path)) {
-            fclose(file);
-            free(*payload);
-            *payload = NULL;
-            return 0;
+                (int)sizeof(path))
+            goto failure;
+        if (size > CBS_CIXPKG_SECTION_MAX ||
+            declared + size > CBS_CIXPKG_SECTION_MAX) {
+            declared = size > CBS_CIXPKG_SECTION_MAX ? size : declared + size;
+            refuse(error, error_size,
+                   "the payload is at least %llu bytes, over the %llu-byte "
+                   "limit of a CIXPKG section",
+                   declared, (unsigned long long)CBS_CIXPKG_SECTION_MAX);
+            goto failure;
+        }
+        declared += size;
+        if (!append_blob(payload, payload_size, &capacity, path))
+            goto failure;
+        if (*payload_size > CBS_CIXPKG_SECTION_MAX) {
+            refuse(error, error_size,
+                   "the payload is %llu bytes, over the %llu-byte limit of a "
+                   "CIXPKG section",
+                   (unsigned long long)*payload_size,
+                   (unsigned long long)CBS_CIXPKG_SECTION_MAX);
+            goto failure;
         }
     }
     if (ferror(file) || fclose(file) != 0) {
@@ -183,6 +217,11 @@ static int make_payload(const char *manifest, const char *root,
         return 0;
     }
     return 1;
+failure:
+    fclose(file);
+    free(*payload);
+    *payload = NULL;
+    return 0;
 }
 
 /* Compress one uncompressed CIXPKG section with zstd. */
@@ -201,10 +240,15 @@ static int compress_blob(const unsigned char *input, size_t input_size,
     return 1;
 }
 
-/* Write a complete CIXPKG v2 header, manifest section, and payload section. */
-int cbs_cixpkg_write_tree_with_flags(const char *manifest, const char *root,
-                                     const char *package_path,
-                                     const char *identity, unsigned flags) {
+/* Write a complete CIXPKG v2 header, manifest section, and payload section.
+ * `error`, when given, receives why a refusal happened if it was one the writer
+ * can name; it is left empty otherwise. */
+int cbs_cixpkg_write_tree_with_flags_error(const char *manifest,
+                                           const char *root,
+                                           const char *package_path,
+                                           const char *identity,
+                                           unsigned flags, char *error,
+                                           size_t error_size) {
     unsigned char *manifest_data = NULL, *payload = NULL;
     unsigned char *manifest_compressed = NULL, *payload_compressed = NULL;
     size_t manifest_size, payload_size, manifest_compressed_size,
@@ -214,9 +258,21 @@ int cbs_cixpkg_write_tree_with_flags(const char *manifest, const char *root,
     FILE *file;
     size_t identity_length;
     int ok = 0;
+    if (error != NULL && error_size > 0)
+        error[0] = '\0';
     if (!manifest || !root || !package_path || !identity ||
-        !read_blob(manifest, &manifest_data, &manifest_size) ||
-        !make_payload(manifest, root, &payload, &payload_size) ||
+        !read_blob(manifest, &manifest_data, &manifest_size))
+        goto cleanup;
+    if (manifest_size > CBS_CIXPKG_SECTION_MAX) {
+        refuse(error, error_size,
+               "the manifest is %llu bytes, over the %llu-byte limit of a "
+               "CIXPKG section",
+               (unsigned long long)manifest_size,
+               (unsigned long long)CBS_CIXPKG_SECTION_MAX);
+        goto cleanup;
+    }
+    if (!make_payload(manifest, root, &payload, &payload_size, error,
+                      error_size) ||
         !cbs_digest_text((char *)manifest_data, manifest_size,
                          manifest_digest) ||
         !cbs_digest_text((char *)payload, payload_size, payload_digest) ||
@@ -262,6 +318,14 @@ cleanup:
     return ok;
 }
 
+/* Write a CIXPKG v2 artifact and set approved metadata flags. */
+int cbs_cixpkg_write_tree_with_flags(const char *manifest, const char *root,
+                                     const char *package_path,
+                                     const char *identity, unsigned flags) {
+    return cbs_cixpkg_write_tree_with_flags_error(
+        manifest, root, package_path, identity, flags, NULL, 0);
+}
+
 /* Write a CIXPKG v2 artifact without embedder metadata flags. */
 int cbs_cixpkg_write_tree(const char *manifest, const char *root,
                           const char *package_path, const char *identity) {
@@ -269,58 +333,101 @@ int cbs_cixpkg_write_tree(const char *manifest, const char *root,
                                             identity, 0);
 }
 
-/* Verify the entire artifact before exposing identity or manifest entries. */
-int cbs_cixpkg_verify_tree(const char *package_path, char *identity,
-                           size_t identity_size) {
-    unsigned char *data, *manifest, *payload;
+/* Verify the entire artifact before exposing identity or manifest entries.
+ * `error`, when given, receives the first reason the artifact was refused: fixed
+ * text and numbers only, never anything the artifact contains. */
+int cbs_cixpkg_verify_tree_error(const char *package_path, char *identity,
+                                 size_t identity_size, char *error,
+                                 size_t error_size) {
+    unsigned char *data = NULL, *manifest = NULL, *payload = NULL;
     size_t size, manifest_compressed_size, payload_compressed_size, written;
     uint64_t manifest_size, payload_size;
     char digest[65];
-    FILE *file;
-    if (!read_blob(package_path, &data, &size) || size < 352 ||
-        memcmp(data, CIXPKG_MAGIC, 8) != 0 || get64(data + 8) != 352 ||
-        (data[224] & ~CIXPKG_FLAG_FINALIZED) != 0 ||
-        (manifest_size = get64(data + 16)) > 1024ULL * 1024ULL * 1024ULL ||
-        (payload_size = get64(data + 24)) > 1024ULL * 1024ULL * 1024ULL) {
-        free(data);
-        return 0;
+    FILE *file = NULL;
+    unsigned long line_number = 0;
+    int result = 0;
+
+    if (error != NULL && error_size > 0)
+        error[0] = '\0';
+    if (!read_blob(package_path, &data, &size)) {
+        refuse(error, error_size, "the file cannot be read");
+        goto done;
+    }
+    if (size < 352) {
+        refuse(error, error_size,
+               "the file is %llu bytes, shorter than the 352-byte header",
+               (unsigned long long)size);
+        goto done;
+    }
+    if (memcmp(data, CIXPKG_MAGIC, 8) != 0) {
+        refuse(error, error_size, "the header is not a CIXPKG v2 header");
+        goto done;
+    }
+    if (get64(data + 8) != 352) {
+        refuse(error, error_size, "the header length is not 352");
+        goto done;
+    }
+    if ((data[224] & ~CIXPKG_FLAG_FINALIZED) != 0) {
+        refuse(error, error_size, "the header sets unknown flag bits");
+        goto done;
+    }
+    manifest_size = get64(data + 16);
+    if (manifest_size > CBS_CIXPKG_SECTION_MAX) {
+        refuse(error, error_size,
+               "the manifest is %llu bytes, over the %llu-byte limit of a "
+               "CIXPKG section",
+               (unsigned long long)manifest_size,
+               (unsigned long long)CBS_CIXPKG_SECTION_MAX);
+        goto done;
+    }
+    payload_size = get64(data + 24);
+    if (payload_size > CBS_CIXPKG_SECTION_MAX) {
+        refuse(error, error_size,
+               "the payload is %llu bytes, over the %llu-byte limit of a "
+               "CIXPKG section",
+               (unsigned long long)payload_size,
+               (unsigned long long)CBS_CIXPKG_SECTION_MAX);
+        goto done;
     }
     manifest_compressed_size =
         ZSTD_findFrameCompressedSize(data + 352, size - 352);
     if (ZSTD_isError(manifest_compressed_size) ||
         manifest_compressed_size > size - 352) {
-        free(data);
-        return 0;
+        refuse(error, error_size, "the manifest is not a complete zstd frame");
+        goto done;
     }
     payload_compressed_size = size - 352 - manifest_compressed_size;
     manifest = malloc((size_t)manifest_size + 1);
     payload = malloc((size_t)payload_size == 0 ? 1 : (size_t)payload_size);
     if (manifest == NULL || payload == NULL) {
-        free(data);
-        free(manifest);
-        free(payload);
-        return 0;
+        refuse(error, error_size,
+               "there is not enough memory to hold the declared sections");
+        goto done;
     }
     written = ZSTD_decompress(manifest, (size_t)manifest_size, data + 352,
                               manifest_compressed_size);
-    if (ZSTD_isError(written) || written != (size_t)manifest_size ||
-        !cbs_digest_text((char *)manifest, written, digest) ||
+    if (ZSTD_isError(written) || written != (size_t)manifest_size) {
+        refuse(error, error_size,
+               "the manifest does not decompress to its declared size");
+        goto done;
+    }
+    if (!cbs_digest_text((char *)manifest, written, digest) ||
         memcmp(data + 32, digest, 64) != 0) {
-        free(data);
-        free(manifest);
-        free(payload);
-        return 0;
+        refuse(error, error_size, "the manifest digest does not match");
+        goto done;
     }
     written = ZSTD_decompress(payload, (size_t)payload_size,
                               data + 352 + manifest_compressed_size,
                               payload_compressed_size);
-    if (ZSTD_isError(written) || written != (size_t)payload_size ||
-        !cbs_digest_text((char *)payload, written, digest) ||
+    if (ZSTD_isError(written) || written != (size_t)payload_size) {
+        refuse(error, error_size,
+               "the payload does not decompress to its declared size");
+        goto done;
+    }
+    if (!cbs_digest_text((char *)payload, written, digest) ||
         memcmp(data + 96, digest, 64) != 0) {
-        free(data);
-        free(manifest);
-        free(payload);
-        return 0;
+        refuse(error, error_size, "the payload digest does not match");
+        goto done;
     }
     if (identity != NULL && identity_size != 0) {
         size_t copy = identity_size - 1;
@@ -331,10 +438,8 @@ int cbs_cixpkg_verify_tree(const char *package_path, char *identity,
     }
     file = fmemopen(manifest, (size_t)manifest_size, "rb");
     if (file == NULL) {
-        free(data);
-        free(manifest);
-        free(payload);
-        return 0;
+        refuse(error, error_size, "the manifest cannot be opened for reading");
+        goto done;
     }
     {
         char line[8192], type, mode_text[32], entry_digest[65], relative[4096];
@@ -344,96 +449,122 @@ int cbs_cixpkg_verify_tree(const char *package_path, char *identity,
         size_t offset = 0;
         int have_previous = 0;
         while (fgets(line, sizeof(line), file) != NULL) {
+            ++line_number;
             if (sscanf(line, "%c", &type) != 1) {
-                fclose(file);
-                free(data);
-                free(manifest);
-                free(payload);
-                return 0;
+                refuse(error, error_size, "manifest line %lu is empty",
+                       line_number);
+                goto done;
             }
             if (type == 'f') {
                 if (sscanf(line, "f %31s %u %u %llu %64s %4095[^\n]", mode_text,
                            &uid, &gid, &entry_size, entry_digest,
                            relative) != 6 ||
-                    !parse_mode(mode_text, &mode) || uid != 0 || gid != 0 ||
-                    entry_size > (unsigned long long)payload_size ||
-                    entry_size > payload_size - offset ||
-                    !cbs_digest_text((char *)payload + offset,
+                    !parse_mode(mode_text, &mode) || uid != 0 || gid != 0) {
+                    refuse(error, error_size,
+                           "manifest line %lu is not a valid file entry",
+                           line_number);
+                    goto done;
+                }
+                if (entry_size > (unsigned long long)payload_size ||
+                    entry_size > payload_size - offset) {
+                    refuse(error, error_size,
+                           "manifest line %lu declares a file that runs past "
+                           "the payload",
+                           line_number);
+                    goto done;
+                }
+                if (!cbs_digest_text((char *)payload + offset,
                                      (size_t)entry_size, digest) ||
                     strcmp(digest, entry_digest) != 0) {
-                    fclose(file);
-                    free(data);
-                    free(manifest);
-                    free(payload);
-                    return 0;
+                    refuse(error, error_size,
+                           "the file entry on manifest line %lu does not match "
+                           "its digest",
+                           line_number);
+                    goto done;
                 }
                 offset += (size_t)entry_size;
             } else if (type == 'd') {
                 if (sscanf(line, "d %31s %u %u %4095[^\n]", mode_text, &uid,
                            &gid, relative) != 4 ||
                     !parse_mode(mode_text, &mode) || uid != 0 || gid != 0) {
-                    fclose(file);
-                    free(data);
-                    free(manifest);
-                    free(payload);
-                    return 0;
+                    refuse(error, error_size,
+                           "manifest line %lu is not a valid directory entry",
+                           line_number);
+                    goto done;
                 }
             } else if (type == 'l') {
                 char target_hex[8192], target[4096];
                 if (sscanf(line, "l %31s %u %u %8191s %4095[^\n]", mode_text,
                            &uid, &gid, target_hex, relative) != 5 ||
-                    !parse_mode(mode_text, &mode) || uid != 0 || gid != 0 ||
-                    !decode_link_target(target_hex, target, sizeof(target)) ||
+                    !parse_mode(mode_text, &mode) || uid != 0 || gid != 0) {
+                    refuse(error, error_size,
+                           "manifest line %lu is not a valid symlink entry",
+                           line_number);
+                    goto done;
+                }
+                if (!decode_link_target(target_hex, target, sizeof(target)) ||
                     !safe_link_target(relative, target)) {
-                    fclose(file);
-                    free(data);
-                    free(manifest);
-                    free(payload);
-                    return 0;
+                    refuse(error, error_size,
+                           "the symlink on manifest line %lu has an unsafe "
+                           "target",
+                           line_number);
+                    goto done;
                 }
             } else if (type == 'm') {
                 char key[32], value[4096];
                 if (sscanf(line, "m %31s %4095[^\n]", key, value) != 2 ||
                     value[0] == '\0') {
-                    fclose(file);
-                    free(data);
-                    free(manifest);
-                    free(payload);
-                    return 0;
+                    refuse(error, error_size,
+                           "manifest line %lu is not a valid metadata line",
+                           line_number);
+                    goto done;
                 }
                 continue;
             } else {
-                fclose(file);
-                free(data);
-                free(manifest);
-                free(payload);
-                return 0;
+                refuse(error, error_size,
+                       "manifest line %lu has an unknown entry type",
+                       line_number);
+                goto done;
             }
             if ((have_previous && strcmp(previous, relative) >= 0) ||
                 !cbs_validate_stage_path(relative,
                                          &(CbsStagePolicy){1, 1, 1})) {
-                fclose(file);
-                free(data);
-                free(manifest);
-                free(payload);
-                return 0;
+                refuse(error, error_size,
+                       "the path on manifest line %lu is unsafe or out of "
+                       "order",
+                       line_number);
+                goto done;
             }
             strcpy(previous, relative);
             have_previous = 1;
         }
-        if (ferror(file) || offset != (size_t)payload_size) {
-            fclose(file);
-            free(data);
-            free(manifest);
-            free(payload);
-            return 0;
+        if (ferror(file)) {
+            refuse(error, error_size, "the manifest could not be read");
+            goto done;
+        }
+        if (offset != (size_t)payload_size) {
+            refuse(error, error_size,
+                   "the manifest accounts for %llu of the %llu payload bytes",
+                   (unsigned long long)offset,
+                   (unsigned long long)payload_size);
+            goto done;
         }
     }
-    fclose(file);
+    result = 1;
+done:
+    if (file != NULL)
+        fclose(file);
     free(data);
     free(manifest);
     free(payload);
-    return 1;
+    return result;
+}
+
+/* Verify the entire artifact before exposing identity or manifest entries. */
+int cbs_cixpkg_verify_tree(const char *package_path, char *identity,
+                           size_t identity_size) {
+    return cbs_cixpkg_verify_tree_error(package_path, identity, identity_size,
+                                        NULL, 0);
 }
 
 int cbs_cixpkg_read_license(const char *package_path, char *license,

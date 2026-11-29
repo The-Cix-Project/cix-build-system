@@ -1,10 +1,10 @@
-# CBS v0.1.106 – v0.1.134, and the licence change
+# CBS v0.1.106 – v0.1.135, and the licence change
 
 For Cix maintainers, recipe authors, and anyone embedding CBS. It covers the
-licence decision of 2026-10-23 and the twenty-nine releases of 2026-10-09 to
-2026-11-21, which closed forty tracker issues.
+licence decision of 2026-10-23 and the thirty releases of 2026-10-09 to
+2026-11-29, which closed forty-one tracker issues.
 
-Read the seven **Act on this** items if you read nothing else. Items 3 to 7 are
+Read the eight **Act on this** items if you read nothing else. Items 3 to 8 are
 the ones that change what cixd sees from a build it already runs today.
 
 ## Licence and marks
@@ -268,6 +268,37 @@ nothing enforced that, so #321 removed the sentence: `jobs N` is accounting
 only, a recipe opts in to parallelism by passing `${jobs}` to its tool, and the
 number is the caller's (`--jobs`) or the detected budget. It was a documentation
 change and needed no release.
+
+### 8. A package over 1 GiB is refused when it is built, and a refused artifact says why
+
+A package whose payload was 1,594,381,678 bytes passed every gate, was written
+and finalized, and was then refused by `cbs verify` with
+`CIXPKG-E4001: artifact verification failed` and no reason (#322). The verifier
+has always refused a manifest or a payload over 1 GiB before compression; the
+writer did not know, and the limit was written down nowhere.
+
+**`build` never verifies what it writes**: `cbs verify` is a separate verb, which
+is why the refusal came late and as exit 4. The limit is now one constant,
+`CBS_CIXPKG_SECTION_MAX`, used by the writer and the verifier with the same
+comparison, and it is in the artifact specification. The writer checks the sizes
+the manifest declares as a running total, before it opens a file, so nothing is
+assembled or compressed first. The consequence for a composer: a package over
+the limit now fails `build` itself, with **exit 3 and `CPDL-E4007`** naming the
+size and the limit, and writes no artifact (with several outputs, none). It used
+to build, and fail later in `verify` with exit 4.
+
+Every refusal of `verify` and `extract` now says why after the same
+`CIXPKG-E4001` prefix, in fixed words and numbers: a size over the limit, a
+digest that does not match, a manifest line that is not a valid entry (with its
+line number). It never echoes anything the artifact contains. Measured: one byte
+over the limit is refused by the writer, exactly 1 GiB is written and verifies,
+and so the two sides agree at the boundary. `list`, `diff` and `inspect` still
+say only that verification failed; they go through a different function and were
+not changed. Whether 1 GiB is the right limit is a format decision and is the
+owner's; it was not changed. The new entry points are
+`cbs_cixpkg_verify_tree_error` and `cbs_cixpkg_write_tree_with_flags_error`, which
+take a buffer for the reason; the existing ones keep their signatures and behave
+as before.
 
 ## New capability: several packages from one recipe
 
@@ -686,14 +717,14 @@ implementation accepts.
 
 ## Verification
 
-`make -j1 test` is the gate: 54 test groups, run by hand, offline. Every release
+`make -j1 test` is the gate: 55 test groups, run by hand, offline. Every release
 above passed it before the commit, after the commit, and again from the tagged
 checkout. The parser and validation suite is 90 cases, and they also pass under
-TCC bounds instrumentation (`tcc -b`), re-run at v0.1.134.
+TCC bounds instrumentation (`tcc -b`), re-run at v0.1.135.
 
 The broader check is the recipe corpus, which is not in this repository:
-**2628 CPDL definitions across 264 distinct packages, all validating** against
-v0.1.134 at `origin/main` `0cbf48ce` on 2026-11-21, up from 1010 and 181 four
+**2933 CPDL definitions across 304 distinct packages, all validating** against
+v0.1.135 at `origin/main` `21d6a23b` on 2026-11-29, up from 1010 and 181 four
 weeks earlier with no shell recipes remaining. The figure moved six times in one
 day on 2026-10-31 and has not stopped, which is why no living document carries
 it and it is quoted only here, in a dated record. Two of the facts the design
@@ -803,7 +834,7 @@ dated, and re-measure anything you are about to depend on.
 ## Where to read more
 
 Each issue has a record under [`docs/reviews/`](reviews/README.md) stating the
-decision, its evidence, and the acceptance criteria met: #282–#321 cover this
+decision, its evidence, and the acceptance criteria met: #282–#322 cover this
 run. [ADR-0038](adr/0038-multiple-package-outputs.md) carries the reasoning for
 multiple outputs, including the alternatives rejected. Those records are
 history — they describe the implementation at their close date.

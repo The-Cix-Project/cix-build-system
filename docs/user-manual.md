@@ -1,6 +1,6 @@
 # CBS user manual
 
-This manual describes CBS v0.1.134 and the CPDL 1.0/CIXPKG v2 interfaces shipped
+This manual describes CBS v0.1.135 and the CPDL 1.0/CIXPKG v2 interfaces shipped
 with that release. For an installed system, confirm the binary with
 `cbs --version`; keep the executable, `libcbs.a`, and `cbs/cbs.h` from the same
 release when embedding the library.
@@ -1404,7 +1404,12 @@ The output path must be separate from the staged root. CBS creates and owns
 
 ### Artifact failures
 
-`CIXPKG-E4001` means artifact verification failed before extraction. Treat the
+`CIXPKG-E4001` means artifact verification failed before extraction, and says why
+after a colon: `artifact verification failed: the payload is 1594381678 bytes,
+over the 1073741824-byte limit of a CIXPKG section`. Each section of an artifact,
+the manifest and the payload, is limited to 1 GiB before compression, and `build`
+refuses to write one that is larger, with `CPDL-E4007`, so a package that big is
+refused when it is built and not when it is verified. Treat the
 artifact as corrupt or incompatible; do not bypass verification or extract it
 manually. `CIXPKG-E4003` means the destination already exists, and
 `CIXPKG-E4004` means its parent does not exist. Other destination setup or

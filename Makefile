@@ -199,6 +199,11 @@ test: $(TARGET) upstream-test recipe-test
 		$(filter-out src/main.o,$(OBJECTS)) -larchive -lzstd -ldl -o tests/typed-package-test
 	./tests/typed-package-test
 	rm -f tests/typed-package-test
+	rm -f tests/cixpkg-limit-test
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/cixpkg-limit-test.c \
+		$(filter-out src/main.o,$(OBJECTS)) -larchive -lzstd -ldl -o tests/cixpkg-limit-test
+	./tests/cixpkg-limit-test
+	rm -f tests/cixpkg-limit-test
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/policy-test.c src/package.o src/prune.o src/cixpkg.o src/source.o src/manifest.o \
 		src/archive.o src/ast.o src/diag.o src/exec.o src/fs.o src/observe.o src/lexer.o src/parser.o src/validate.o \
 		src/plan.o src/workspace.o src/identity.o src/runtime.o -larchive -lzstd -o tests/policy-test
@@ -240,3 +245,4 @@ clean:
 	rm -f tests/fuzz-test
 	rm -f tests/seams-test
 	rm -f tests/typed-package-test
+	rm -f tests/cixpkg-limit-test

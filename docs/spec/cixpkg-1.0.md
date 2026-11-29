@@ -31,6 +31,19 @@ normalized ownership (`uid=0 gid=0`):
 * directory: `d mode 0 0 path\n`
 * symbolic link: `l mode 0 0 target-hex path\n`
 
+Each of the two sections, the manifest and the payload, is at most 2^30 bytes
+(1 GiB) before compression, counting the payload as the concatenated bytes of its
+regular files. A reader refuses an artifact whose header declares more, and a
+writer refuses to produce one: the limit is one number, `CBS_CIXPKG_SECTION_MAX`,
+used by both with the same comparison, so exactly 2^30 is accepted and one byte
+more is not. A writer applies it to the sizes the manifest declares before it
+opens a file, so it does not assemble and compress a payload it must then
+discard. The limit was enforced only by the reader and written nowhere until
+#322, when a package whose payload was 1,594,381,678 bytes was written and
+finalized and then refused by `verify`. It is a property of this format version
+and not a statement that 1 GiB is the right size; changing it is a format
+decision for the owner.
+
 A writer emits its metadata lines before the first entry. A key is a token of
 at most 31 bytes; a value is the remainder of the line, at most 4095 bytes, and
 must not be empty. No metadata value and no path contains a carriage return or
@@ -55,7 +68,10 @@ Readers validate magic/version, bounds, both section digests, sorted unique
 paths, safe paths, entry types, ownership/modes, symlink confinement, and each
 file digest before exposing an entry. A short read, overflow, digest mismatch,
 unsafe path, unsafe link, or unknown type is corruption and reports
-`CIXPKG-E4001`; no partial extraction is retained. Extraction verifies the
+`CIXPKG-E4001`, followed after a colon by the first reason in fixed words and
+numbers (a size over the limit, a digest that does not match, a manifest line
+that is not a valid entry, with its line number), and never anything the
+artifact contains; no partial extraction is retained. Extraction verifies the
 complete artifact before writing a temporary directory, preserves file and
 directory modes, preserves symlinks, and publishes the directory atomically.
 The CLI reports artifact corruption as `CIXPKG-E4001`, an existing destination

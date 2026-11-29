@@ -365,6 +365,18 @@ void cbs_manifest_entries_destroy(CbsManifestEntry *, size_t);
 int cbs_manifest_write(const char *, const char *);
 int cbs_manifest_compare(const void *, const void *);
 int cbs_cixpkg_verify_tree(const char *, char *, size_t);
+/* The size, in bytes before compression, above which a CIXPKG section is not a
+ * valid artifact: the writer refuses to produce one and the verifier refuses to
+ * accept one, with this one number (#322).  A section is the manifest or the
+ * payload. */
+#define CBS_CIXPKG_SECTION_MAX (1ULL << 30)
+/* The two above with `error`, which receives why an artifact or a tree was
+ * refused when the library can say: fixed text and numbers, never anything the
+ * artifact contains.  Empty on success. */
+int cbs_cixpkg_verify_tree_error(const char *, char *, size_t, char *, size_t);
+int cbs_cixpkg_write_tree_with_flags_error(const char *, const char *,
+                                           const char *, const char *,
+                                           unsigned, char *, size_t);
 int cbs_cixpkg_extract(const char *, const char *);
 int cbs_cixpkg_write_tree(const char *, const char *, const char *,
                           const char *);
