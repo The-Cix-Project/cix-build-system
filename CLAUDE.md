@@ -358,6 +358,13 @@ convention, not decoration. A new surface belongs in the
 Expected diagnostic text appearing in `make test` output is normal: several
 tests assert failure paths.
 
+**The gate also runs under an 8 GiB hard address-space cap**, because a recipe's
+`check` phase (cix builds this repo that way) is a child of `cbs`, which gives it
+that cap, and a hard limit cannot be raised without `CAP_SYS_RESOURCE`. A test must
+not assume it can set a limit above its own: v0.1.136 shipped one that did and
+failed on the first Cix host (#325). Before a release, also run
+`sh -c 'ulimit -v 8388608; make -o version-check test'`.
+
 ## Documentation authority
 
 1. `src/` — the implementation is the final authority.
@@ -369,7 +376,7 @@ tests assert failure paths.
    `docs/integration-contract.md` + `docs/library.md` (embedders),
    `docs/guides/ci-and-release.md` (maintainers).
 6. `docs/adr/README.md` and `docs/reviews/README.md` — complete generated
-   indexes of all 39 decisions and all 180 validation records. The records are
+   indexes of all 39 decisions and all 181 validation records. The records are
    **historical**: they over-claim scope and describe past state, and absence of
    a record does not mean a ticket is open. Regenerate an index from the
    filesystem rather than hand-editing it when adding to either directory.

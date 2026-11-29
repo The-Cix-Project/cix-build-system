@@ -82,7 +82,7 @@ done <"$root/verbs"
 # 5. Every long option appears in one of the two documents ADR-0008 points a
 #    reader at for command examples.
 cat docs/user-manual.md docs/standalone-runbook.md >"$root/surface"
-grep -oE '\-\-[a-z][a-z-]+' "$root/help" | sort -u >"$root/options"
+grep -oE -e '--[a-z][a-z-]+' "$root/help" | sort -u >"$root/options"
 while IFS= read -r option; do
     grep -qF -- "$option" "$root/surface" ||
         note "$option is in --help but in neither the manual nor the runbook"

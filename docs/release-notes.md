@@ -1,8 +1,8 @@
-# CBS v0.1.106 – v0.1.136, and the licence change
+# CBS v0.1.106 – v0.1.137, and the licence change
 
 For Cix maintainers, recipe authors, and anyone embedding CBS. It covers the
-licence decision of 2026-10-23 and the thirty-one releases of 2026-10-09 to
-2026-11-29, which closed forty-two tracker issues.
+licence decision of 2026-10-23 and the thirty-two releases of 2026-10-09 to
+2026-11-29, which closed forty-three tracker issues.
 
 Read the nine **Act on this** items if you read nothing else. Items 3 to 9 are
 the ones that change what cixd sees from a build it already runs today.
@@ -330,6 +330,19 @@ may now be `CBS_LIMIT_UNLIMITED`, and `cbs_build_standalone_with_limits` and
 `cbs_build_standalone_outputs_with_limits` take it with `jobs`; no layout changed.
 **Act on this:** cixd should pass `--limit-address-space-mb 0`; an older engine
 refuses the option as unknown, so pass it only to a build engine at this release.
+
+**Take v0.1.137, not v0.1.136, for this** (#325). v0.1.136's own test for the
+option failed in the `check` phase of cix's recipe for CBS, on two Cix build
+images, and nowhere in the gate that was run here. A `check` phase is a child of
+`cbs`, which gives it the 8 GiB default as a hard limit, and a hard limit cannot be
+raised without `CAP_SYS_RESOURCE`, so a test that asserts `--limit-address-space-mb
+16384` works cannot pass there. The engine was right and the test was wrong: it
+now reads its own hard limit and asserts the refusal instead of the raise, skips
+below the 8 GiB default, and prints what the build printed when it fails. v0.1.137
+changes no engine behaviour. The gate is now also run under `ulimit -v 8388608`, as
+the release guide says, and passes that way. The same report named a `grep` warning
+in `tests/docs-contract-test.sh` (an escaped dash in an extended regular
+expression), which is fixed.
 
 ## New capability: several packages from one recipe
 
@@ -751,11 +764,11 @@ implementation accepts.
 `make -j1 test` is the gate: 56 test groups, run by hand, offline. Every release
 above passed it before the commit, after the commit, and again from the tagged
 checkout. The parser and validation suite is 90 cases, and they also pass under
-TCC bounds instrumentation (`tcc -b`), re-run at v0.1.136.
+TCC bounds instrumentation (`tcc -b`), re-run at v0.1.137.
 
 The broader check is the recipe corpus, which is not in this repository:
-**2964 CPDL definitions across 306 distinct packages, all validating** against
-v0.1.136 at `origin/main` `c263c7a8` on 2026-11-29, up from 1010 and 181 four
+**2966 CPDL definitions across 306 distinct packages, all validating** against
+v0.1.137 at `origin/main` `8f31d3f6` on 2026-11-29, up from 1010 and 181 four
 weeks earlier with no shell recipes remaining. The figure moved six times in one
 day on 2026-10-31 and has not stopped, which is why no living document carries
 it and it is quoted only here, in a dated record. Two of the facts the design
@@ -865,7 +878,7 @@ dated, and re-measure anything you are about to depend on.
 ## Where to read more
 
 Each issue has a record under [`docs/reviews/`](reviews/README.md) stating the
-decision, its evidence, and the acceptance criteria met: #282–#324 cover this (#323 is open and has no record)
+decision, its evidence, and the acceptance criteria met: #282–#325 cover this (#323 is open and has no record)
 run. [ADR-0038](adr/0038-multiple-package-outputs.md) carries the reasoning for
 multiple outputs, including the alternatives rejected. Those records are
 history — they describe the implementation at their close date.
