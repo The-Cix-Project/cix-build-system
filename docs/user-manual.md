@@ -347,6 +347,8 @@ The remaining build options are for callers embedding CBS in a larger system:
 --limit-address-space-mb N  set the address-space ceiling of every recipe
                           command to N MiB; 0 sets none, and the command
                           inherits what CBS has; default 8192
+--from-phase PHASE        continue a failed build in its own workspace from
+                          PHASE (see below); default: run every phase
 ```
 
 `${jobs}` is the concurrency a build may use, and a recipe passes it to its tool
@@ -379,6 +381,26 @@ default, and a value above a cap CBS inherited fails the command, with a status 
 125 and no better explanation. A value that is not a non-negative integer is
 refused with `CBS-E1026`. Like `${jobs}` it is policy and not an input: it is not
 in the build fingerprint.
+
+`--from-phase PHASE` continues a build that failed, in the workspace it left
+(`--staged`), instead of repeating it. A whole build extracts the main source
+again over the kept `${src}`, which is refused, so a build that failed in
+`install` could only be rerun from nothing. With the option, CBS still fetches
+and verifies every source against the recipe's digest, so `${source.NAME}`
+binds, but extracts none; it runs no phase before PHASE and keeps `${src}` and
+`${build}` as they are. `check` always runs after `install`, so resuming at
+`install` runs the check too, and resuming at `check` runs only it. PHASE must be
+a phase the recipe declares, or the build is refused before any source is
+fetched, with exit 3. A whole build writes `progress` in the workspace once its
+sources are extracted: the digest of each source and of each phase's tokens
+(comments and layout do not count). A resumed build refuses, with exit 3 and the
+reason, a workspace with no such record, a source that differs from the recorded
+one, and any phase that runs before PHASE and differs from the recorded one;
+the phase it resumes at, and those after it, may differ, which is how a fixed
+`install` is continued. The phases it runs start over whatever the failed run
+left in `${build}` and `${dest}`, so a phase that must tolerate that is the
+recipe's to write. Like `--jobs` it belongs to `build` and
+is not in the build fingerprint.
 
 `${jobs}` is policy and not an input to the build: it never enters the build
 fingerprint, the manifest or `explain`, so `build`, `fingerprint` and a

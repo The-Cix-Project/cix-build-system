@@ -587,6 +587,16 @@ int cbs_build_metadata(const CbsNode *document, CbsBuildMetadata *metadata);
 /* Execute an ordered phase plan and report phase events. */
 int cbs_execute_plan(const CbsBuildPlan *plan,
                      const CbsExecutionContext *context);
+/* Whether the plan declares a phase of this name. */
+int cbs_plan_has_phase(const CbsBuildPlan *plan, const char *name);
+/* Whether PHASE runs before FROM_PHASE in execution order (#329). */
+int cbs_plan_phase_precedes(const CbsBuildPlan *plan, const CbsNode *phase,
+                            const char *from_phase);
+/* Execute the plan from the named phase on (#329), in execution order, so a
+ * resumed build skips the phases an earlier run completed.  NULL runs all. */
+int cbs_execute_plan_from(const CbsBuildPlan *plan,
+                          const CbsExecutionContext *context,
+                          const char *from_phase);
 /* Create the source, build, destination, cache, and temporary directories. */
 int cbs_workspace_prepare(const char *root);
 typedef int (*CbsDaemonRequest)(const char *operation, const char *payload,
@@ -696,6 +706,13 @@ int cbs_prepare_sources(CbsSourceSet *sources, const char *cache_directory,
                         const char *source_root, const CbsFetchService *service,
                         const char *recipe_path, const char *recipe_source,
                         CbsLocation location);
+/* Fetch (cache first) and verify every source without extracting any, so a
+ * resumed build (#329) binds `${source.NAME}` and leaves the kept tree alone. */
+int cbs_sources_verify_with_events(
+    CbsSourceSet *sources, const char *cache_directory,
+    const CbsFetchService *service, const char *recipe_path,
+    const char *recipe_source, CbsLocation location,
+    const CbsExecutionContext *context);
 int cbs_prepare_sources_with_events(
     CbsSourceSet *sources, const char *cache_directory, const char *source_root,
     const CbsFetchService *service, const char *recipe_path,

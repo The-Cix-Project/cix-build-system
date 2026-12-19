@@ -379,6 +379,20 @@ int cbs_build_standalone_outputs_with_limits(
     const char *, const char *, const CbsPrunePolicy *, const char *,
     const char *, const CbsInputBinding *, size_t, const CbsToolIdentity *,
     size_t, CbsBuildEventSink, void *, char[65], long, long);
+/* The limits entry points plus `from_phase` (#329): continue a failed build in
+ * its own workspace.  The third and fourth arguments are the package path and
+ * the output directory, exactly one non-NULL.  A non-NULL `from_phase` names a
+ * phase the recipe declares; the sources are fetched and verified but not
+ * extracted again, and the phases before it are not run.  `check` always runs
+ * after `install`, so resuming at `install` still runs the check.  The earlier
+ * phases being unchanged is the caller's assertion; CBS does not record them.
+ * NULL is a whole build.  Nothing here changes a signature or a layout. */
+int cbs_build_standalone_from_phase(
+    const char *, const char *, const char *, const char *, const char *,
+    const CbsFetchService *, const char *, CbsFinalizePolicy, void *,
+    const char *, const char *, const CbsPrunePolicy *, const char *,
+    const char *, const CbsInputBinding *, size_t, const CbsToolIdentity *,
+    size_t, CbsBuildEventSink, void *, char[65], long, long, const char *);
 int cbs_build_package(const char *, const char *, const char *);
 int cbs_kconfig_merge(const char *, const char *, const char *, char *, size_t);
 

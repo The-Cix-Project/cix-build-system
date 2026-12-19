@@ -128,21 +128,68 @@ static int execute_phase(const CbsNode *phase,
     return 1;
 }
 
-int cbs_execute_plan(const CbsBuildPlan *plan,
-                     const CbsExecutionContext *context) {
+int cbs_plan_has_phase(const CbsBuildPlan *plan, const char *name) {
+    size_t index;
+    if (plan == NULL || name == NULL)
+        return 0;
+    for (index = 0; index < plan->count; ++index)
+        if (plan->phases[index]->name != NULL &&
+            strcmp(plan->phases[index]->name, name) == 0)
+            return 1;
+    return 0;
+}
+
+int cbs_plan_phase_precedes(const CbsBuildPlan *plan, const CbsNode *phase,
+                            const char *from_phase) {
+    size_t index, phase_position = 0, from_position = 0;
+    if (plan == NULL || phase == NULL || from_phase == NULL)
+        return 0;
+    /* Execution order, as cbs_execute_plan_from walks it: every phase but
+     * check, then check. */
+    for (index = 0; index < plan->count; ++index) {
+        size_t position = index + (is_check_phase(plan->phases[index])
+                                       ? plan->count : 0);
+        if (plan->phases[index] == phase)
+            phase_position = position;
+        if (strcmp(plan->phases[index]->name, from_phase) == 0)
+            from_position = position;
+    }
+    return phase_position < from_position;
+}
+
+int cbs_execute_plan_from(const CbsBuildPlan *plan,
+                          const CbsExecutionContext *context,
+                          const char *from_phase) {
     CbsExecutionContext *mutable_context = (CbsExecutionContext *)context;
     size_t index;
-    if (plan == NULL || context == NULL)
+    int started = from_phase == NULL;
+    if (plan == NULL || context == NULL ||
+        (from_phase != NULL && !cbs_plan_has_phase(plan, from_phase)))
         return 0;
     /* A check validates the installed tree, so defer it until every other
-     * declared phase (especially install) has completed. */
-    for (index = 0; index < plan->count; ++index)
-        if (!is_check_phase(plan->phases[index]) &&
-            !execute_phase(plan->phases[index], mutable_context))
+     * declared phase (especially install) has completed.  A resumed build
+     * starts at its named phase in this same execution order, so resuming at
+     * install still runs the check and resuming at check runs only it. */
+    for (index = 0; index < plan->count; ++index) {
+        if (is_check_phase(plan->phases[index]))
+            continue;
+        if (!started && strcmp(plan->phases[index]->name, from_phase) == 0)
+            started = 1;
+        if (started && !execute_phase(plan->phases[index], mutable_context))
             return 0;
-    for (index = 0; index < plan->count; ++index)
-        if (is_check_phase(plan->phases[index]) &&
-            !execute_phase(plan->phases[index], mutable_context))
+    }
+    for (index = 0; index < plan->count; ++index) {
+        if (!is_check_phase(plan->phases[index]))
+            continue;
+        if (!started && strcmp(plan->phases[index]->name, from_phase) == 0)
+            started = 1;
+        if (started && !execute_phase(plan->phases[index], mutable_context))
             return 0;
+    }
     return 1;
+}
+
+int cbs_execute_plan(const CbsBuildPlan *plan,
+                     const CbsExecutionContext *context) {
+    return cbs_execute_plan_from(plan, context, NULL);
 }

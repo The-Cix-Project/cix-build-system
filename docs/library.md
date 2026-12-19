@@ -34,6 +34,12 @@ keeps the default, `CBS_LIMIT_UNLIMITED` sets no limit and the command inherits
 what the process has, and a positive number is that many MiB, raised or lowered
 (#324). The existing entry points are unchanged, and no layout changed.
 
+`cbs_build_standalone_from_phase` is the limits entry point with both the package
+path and the output directory (exactly one non-NULL) plus `from_phase`, which
+continues a failed build in its workspace (#329): a non-NULL phase name the
+recipe declares is where execution starts, the sources are verified and not
+extracted again, and `NULL` is a whole build.
+
 The current artifact is a static archive only: the build produces `libcbs.a`,
 not `libcbs.so`, and there is no plugin-loader protocol in this repository.
 The supported cixd first slice is therefore a parent process invoking the

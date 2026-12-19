@@ -1008,6 +1008,182 @@ static void pipeline_manifest_error(const char *recipe, const char *source,
                    CBS_DIAG_RUNTIME, message);
 }
 
+/* The workspace's own record of the run that prepared it (#329): the digest of
+ * every declared source and of every phase's tokens.  A resumed build may only
+ * skip what a recipe still says the same way, so it is compared line by line
+ * against this.  Tokens, not text, so comments and layout are no change. */
+#define PROGRESS_FILE "progress"
+
+/* The digest of one phase's tokens, from its keyword to its closing brace. */
+static int phase_digest(const CbsTokenList *tokens, const CbsNode *phase,
+                        char digest[65]) {
+    size_t index = 0, length = 0, capacity = 1024;
+    int depth = 0, ok = 0;
+    char *buffer = malloc(capacity);
+    while (buffer != NULL && index < tokens->count &&
+           tokens->items[index].location.offset != phase->location.offset)
+        ++index;
+    for (; buffer != NULL && index < tokens->count; ++index) {
+        const CbsToken *token = &tokens->items[index];
+        size_t need = strlen(token->text) + 32;
+        if (length + need > capacity) {
+            char *grown;
+            while (length + need > capacity)
+                capacity *= 2;
+            grown = realloc(buffer, capacity);
+            if (grown == NULL) {
+                free(buffer);
+                buffer = NULL;
+                break;
+            }
+            buffer = grown;
+        }
+        length += (size_t)snprintf(buffer + length, capacity - length,
+                                   "%d:%zu:%s\n", (int)token->kind,
+                                   strlen(token->text), token->text);
+        if (token->kind == CBS_TOKEN_LBRACE)
+            ++depth;
+        if (token->kind == CBS_TOKEN_RBRACE && --depth == 0) {
+            ok = cbs_digest_text(buffer, length, digest);
+            break;
+        }
+    }
+    free(buffer);
+    return ok;
+}
+
+/* The record's lines for the sources and the phases: all of them, or with
+ * FROM_PHASE set only the phases that run before it, because the others are
+ * what a resumed build runs and may be what the new recipe fixes. */
+static char *progress_text(const CbsTokenList *tokens,
+                           const CbsBuildPlan *plan,
+                           const CbsSourceSet *sources,
+                           const char *from_phase) {
+    size_t index, length = 0, capacity;
+    char *text, digest[65];
+    capacity = 512 * (sources->count + plan->count + 1);
+    text = malloc(capacity);
+    if (text == NULL)
+        return NULL;
+    text[0] = '\0';
+    for (index = 0; index < sources->count; ++index)
+        length += (size_t)snprintf(text + length, capacity - length,
+                                   "source %s %s\n",
+                                   sources->items[index].name,
+                                   sources->items[index].sha256);
+    for (index = 0; index < plan->count; ++index) {
+        const CbsNode *phase = plan->phases[index];
+        if (from_phase != NULL &&
+            !cbs_plan_phase_precedes(plan, phase, from_phase))
+            continue;
+        if (!phase_digest(tokens, phase, digest)) {
+            free(text);
+            return NULL;
+        }
+        length += (size_t)snprintf(text + length, capacity - length,
+                                   "phase %s %s\n", phase->name, digest);
+    }
+    return text;
+}
+
+/* Whether LINE, LENGTH bytes without its newline, is a whole line of RECORD. */
+static int record_has_line(const char *record, const char *line,
+                           size_t length) {
+    const char *at = record;
+    while (*at != '\0') {
+        const char *end = strchr(at, '\n');
+        if (end == NULL)
+            break;
+        if ((size_t)(end - at) == length && strncmp(at, line, length) == 0)
+            return 1;
+        at = end + 1;
+    }
+    return 0;
+}
+
+/* Record what this run is made from, so a later resume can be checked. */
+static int progress_write(const char *workspace, const CbsTokenList *tokens,
+                          const CbsBuildPlan *plan,
+                          const CbsSourceSet *sources) {
+    char path[4200], *text = progress_text(tokens, plan, sources, NULL);
+    FILE *f;
+    int ok;
+    if (text == NULL)
+        return 0;
+    snprintf(path, sizeof(path), "%s/" PROGRESS_FILE, workspace);
+    f = fopen(path, "wb");
+    ok = f != NULL && fputs(text, f) >= 0;
+    if (f != NULL && fclose(f) != 0)
+        ok = 0;
+    free(text);
+    return ok;
+}
+
+/* Refuse a resume the workspace's record does not support, saying which line
+ * differs.  Returns 1 when every source and every earlier phase matches. */
+static int progress_verify(const char *workspace, const CbsTokenList *tokens,
+                           const CbsBuildPlan *plan,
+                           const CbsSourceSet *sources, const char *from_phase,
+                           char *refusal, size_t size) {
+    char path[4200], *record = NULL, *wanted, *line, *end;
+    size_t count = 0, recorded = 0, n = 0;
+    FILE *f;
+    const char *at;
+    int ok = 1;
+    snprintf(path, sizeof(path), "%s/" PROGRESS_FILE, workspace);
+    f = fopen(path, "rb");
+    if (f != NULL && fseek(f, 0, SEEK_END) == 0 &&
+        (n = (size_t)ftell(f)) < (1u << 24) && fseek(f, 0, SEEK_SET) == 0 &&
+        (record = malloc(n + 1)) != NULL && fread(record, 1, n, f) == n)
+        record[n] = '\0';
+    else {
+        free(record);
+        record = NULL;
+    }
+    if (f != NULL)
+        fclose(f);
+    if (record == NULL) {
+        snprintf(refusal, size,
+                 "the workspace has no record of the run that made it");
+        return 0;
+    }
+    wanted = progress_text(tokens, plan, sources, from_phase);
+    if (wanted == NULL) {
+        free(record);
+        snprintf(refusal, size, "cannot digest the recipe's phases");
+        return 0;
+    }
+    for (at = record; (at = strstr(at, "source ")) != NULL; ++at)
+        if (at == record || at[-1] == '\n')
+            ++recorded;
+    for (line = wanted; ok && *line != '\0'; line = end + 1) {
+        int is_source = strncmp(line, "source ", 7) == 0;
+        end = strchr(line, '\n');
+        if (!record_has_line(record, line, (size_t)(end - line))) {
+            *end = '\0';
+            if (is_source)
+                snprintf(refusal, size,
+                         "a source differs from the one the workspace was "
+                         "made from (%s)", line + 7);
+            else
+                snprintf(refusal, size,
+                         "a phase before `%s` differs from the run that made "
+                         "the workspace", from_phase);
+            ok = 0;
+        } else if (is_source)
+            ++count;
+    }
+    if (ok && count != recorded) {
+        snprintf(refusal, size,
+                 "the recipe declares %zu sources, the workspace was made "
+                 "from %zu", count, recorded);
+        ok = 0;
+    }
+    free(wanted);
+    free(record);
+    return ok;
+}
+
 static int node_uses_firmware(const CbsNode *node) {
     size_t index;
     if ((node->value != NULL &&
@@ -1411,7 +1587,8 @@ static int run_build_pipeline(
     const CbsInputBinding *inputs, size_t input_count,
     const CbsToolIdentity *tool_identities, size_t tool_identity_count,
     CbsBuildEventSink event_sink, void *event_sink_user,
-    char build_fingerprint[65], long jobs, long address_space_mb) {
+    char build_fingerprint[65], long jobs, long address_space_mb,
+    const char *from_phase) {
     FILE *f;
     long n;
     char *text;
@@ -1480,6 +1657,16 @@ static int run_build_pipeline(
                        "recipe has no executable phase plan");
         ok = 0;
     }
+    /* A phase the recipe does not declare is a mistake in the request, and
+     * refusing it here costs nothing, before any source is fetched. */
+    if (ok && from_phase != NULL && !cbs_plan_has_phase(&plan, from_phase)) {
+        char detail[256];
+        snprintf(detail, sizeof(detail),
+                 "recipe declares no phase named `%s` to resume from",
+                 from_phase);
+        pipeline_error(recipe, text, document->location, "resume", detail);
+        ok = 0;
+    }
     if (ok && !absolute_workspace(workspace, absolute_root,
                                   sizeof(absolute_root))) {
         pipeline_error(recipe, text, document->location, "workspace",
@@ -1499,6 +1686,17 @@ static int run_build_pipeline(
         pipeline_error(recipe, text, document->location, "sources",
                        "cannot construct source set");
         ok = 0;
+    }
+    /* A resume is only as good as the workspace it continues, so the earlier
+     * phases and the sources must be the ones that made it. */
+    if (ok && from_phase != NULL) {
+        char refusal[512];
+        if (!progress_verify(workspace, &tokens, &plan, &sources, from_phase,
+                             refusal, sizeof(refusal))) {
+            pipeline_error(recipe, text, document->location, "resume",
+                           refusal);
+            ok = 0;
+        }
     }
     snprintf(src, sizeof(src), "%s/src", workspace);
     snprintf(build, sizeof(build), "%s/build", workspace);
@@ -1521,10 +1719,25 @@ static int run_build_pipeline(
     context.sequence_counter = &context.event_sequence;
     context.build_id = build_id;
     context.log_directory = getenv("CBS_LOG_DIR");
-    if (ok && sources.count > 0)
+    /* A resumed build keeps the tree the earlier run extracted: extracting
+     * again over it is refused (CPDL-E6001, CPDL-E4006), so the sources are
+     * only fetched and verified, which still binds `${source.NAME}`. */
+    if (ok && sources.count > 0 && from_phase != NULL)
+        ok = cbs_sources_verify_with_events(
+            &sources, cache, fetch_service, recipe, text, document->location,
+            &context);
+    else if (ok && sources.count > 0)
         ok = cbs_prepare_sources_with_events(
             &sources, cache, src, fetch_service, recipe, text,
             document->location, &context);
+    /* Recorded once the tree is extracted, so a run that failed before that
+     * leaves the record of the run that made the tree. */
+    if (ok && from_phase == NULL &&
+        !progress_write(workspace, &tokens, &plan, &sources)) {
+        pipeline_error(recipe, text, document->location, "workspace",
+                       "cannot record the run for a later resume");
+        ok = 0;
+    }
     if (ok) {
         if (!cbs_identity_from_document(document, architecture, &identity)) {
             pipeline_error(recipe, text, document->location, "identity",
@@ -1589,7 +1802,7 @@ static int run_build_pipeline(
             if (ok && !cbs_emit_build_event(&context, "build-begin", NULL,
                                             NULL, NULL, 0, 0, 0, 0))
                 ok = 0;
-            if (ok && !cbs_execute_plan(&plan, &context))
+            if (ok && !cbs_execute_plan_from(&plan, &context, from_phase))
                 ok = 0;
         }
     }
@@ -1824,7 +2037,8 @@ int cbs_build_standalone_with_events_policy_path_inputs_tool_identities_result(
         recipe, workspace, package_path, NULL, architecture, fetch_service,
         cache_directory, finalize, user, NULL, firmware_root, prune_policy,
         command_path, library_path, inputs, input_count, tool_identities,
-        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0, 0);
+        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0, 0,
+        NULL);
 }
 
 /* The entry point above plus `finalize_identity`: what the composer's
@@ -1848,7 +2062,7 @@ int cbs_build_standalone_with_finalizer(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, 0, 0);
+        build_fingerprint, 0, 0, NULL);
 }
 
 /* The finalizer entry point plus `jobs` (#320); see cbs_public.h. */
@@ -1868,7 +2082,7 @@ int cbs_build_standalone_with_jobs(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, jobs, 0);
+        build_fingerprint, jobs, 0, NULL);
 }
 
 /* The outputs entry point plus `jobs` (#320); see cbs_public.h. */
@@ -1888,7 +2102,7 @@ int cbs_build_standalone_outputs_with_jobs(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, jobs, 0);
+        build_fingerprint, jobs, 0, NULL);
 }
 
 /* The jobs entry point plus an address-space ceiling (#324); see cbs_public.h. */
@@ -1908,7 +2122,7 @@ int cbs_build_standalone_with_limits(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, jobs, address_space_mb);
+        build_fingerprint, jobs, address_space_mb, NULL);
 }
 
 /* The outputs entry point plus the same two values (#324). */
@@ -1928,7 +2142,31 @@ int cbs_build_standalone_outputs_with_limits(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, jobs, address_space_mb);
+        build_fingerprint, jobs, address_space_mb, NULL);
+}
+
+/* The limits entry points plus `from_phase` (#329).  Exactly one of
+ * `package_path` and `output_directory` is non-NULL, as in the two entry
+ * points it generalises; see cbs_public.h. */
+int cbs_build_standalone_from_phase(
+    const char *recipe, const char *workspace, const char *package_path,
+    const char *output_directory, const char *architecture,
+    const CbsFetchService *fetch_service, const char *cache_directory,
+    CbsFinalizePolicy finalize, void *user, const char *finalize_identity,
+    const char *firmware_root, const CbsPrunePolicy *prune_policy,
+    const char *command_path, const char *library_path,
+    const CbsInputBinding *inputs, size_t input_count,
+    const CbsToolIdentity *tool_identities, size_t tool_identity_count,
+    CbsBuildEventSink event_sink, void *event_sink_user,
+    char build_fingerprint[65], long jobs, long address_space_mb,
+    const char *from_phase) {
+    return run_build_pipeline(
+        recipe, workspace, package_path, output_directory, architecture,
+        fetch_service, cache_directory, finalize, user, finalize_identity,
+        firmware_root, prune_policy, command_path, library_path, inputs,
+        input_count, tool_identities, tool_identity_count, event_sink,
+        event_sink_user, build_fingerprint, jobs, address_space_mb,
+        from_phase);
 }
 
 int cbs_build_standalone_outputs(
@@ -1945,7 +2183,8 @@ int cbs_build_standalone_outputs(
         recipe, workspace, NULL, output_directory, architecture, fetch_service,
         cache_directory, finalize, user, NULL, firmware_root, prune_policy,
         command_path, library_path, inputs, input_count, tool_identities,
-        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0, 0);
+        tool_identity_count, event_sink, event_sink_user, build_fingerprint, 0, 0,
+        NULL);
 }
 
 /* `cbs_build_standalone_outputs` plus the finalizer identity (#303). */
@@ -1965,7 +2204,7 @@ int cbs_build_standalone_outputs_with_finalizer(
         cache_directory, finalize, user, finalize_identity, firmware_root,
         prune_policy, command_path, library_path, inputs, input_count,
         tool_identities, tool_identity_count, event_sink, event_sink_user,
-        build_fingerprint, 0, 0);
+        build_fingerprint, 0, 0, NULL);
 }
 
 int cbs_build_standalone_with_events_policy_path_inputs_tool_identities(

@@ -429,6 +429,16 @@ int cbs_sources_fetch(CbsSourceSet *set, const char *cache_directory,
                                 recipe_source, location, NULL);
 }
 
+int cbs_sources_verify_with_events(
+    CbsSourceSet *set, const char *cache_directory,
+    const CbsFetchService *service, const char *recipe_path,
+    const char *recipe_source, CbsLocation location,
+    const CbsExecutionContext *context) {
+    return set != NULL && cache_directory != NULL &&
+           sources_fetch_events(set, cache_directory, service, recipe_path,
+                                recipe_source, location, context);
+}
+
 /* Derive a safe leaf name for a preserved non-archive source. */
 static int source_leaf_name(const CbsSource *source, char output[4096]) {
     const char *url;

@@ -43,6 +43,11 @@ change to the decision above:
   unset keeps the 8192 MiB default (#324). It is `build` only and not in the build
   key, like `--jobs`. A value that is not a non-negative integer is `CBS-E1026`,
   exit 2.
+- `build --from-phase PHASE` continues a failed build in its own workspace
+  (#329): sources are verified but not extracted again, phases before PHASE do
+  not run, and `check` still follows `install`. A phase the recipe does not
+  declare is refused with exit 3, and so is a workspace whose `progress`
+  record lacks, or differs in, a source or a phase before PHASE. It is `build` only and not in the build key.
 
 CBS exposes six operations through one internal API and a thin CLI: `check`
 (parse/validate), `build` (produce staged tree), `package` (emit CIXPKG),

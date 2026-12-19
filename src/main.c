@@ -792,6 +792,7 @@ static void usage(FILE *stream) {
         "      [--library-path DIRS]\n"
         "      [--jobs N]                         set ${jobs}; default: the CPU budget\n"
         "      [--limit-address-space-mb N]       address-space ceiling per command; 0 = none\n"
+        "      [--from-phase PHASE]               continue a failed build from PHASE\n"
         "      [--tool-identity NAME@VERSION=MANIFEST_SHA256 ...]\n"
         "  cbs package ROOT --name NAME --version VERSION --release N "
         "--arch ARCH --output FILE [--license SPDX]\n"
@@ -868,6 +869,9 @@ typedef struct {
     /* Address-space ceiling: 0 keeps the default, CBS_LIMIT_UNLIMITED sets none,
      * a positive value is that many MiB (#324). */
     long address_space_mb;
+    /* The phase a build continues from in a workspace an earlier run left
+     * (#329); NULL runs every phase. */
+    const char *from_phase;
     CbsInputBinding inputs[32];
     size_t input_count;
     CbsToolIdentity tool_identities[32];
@@ -1082,6 +1086,8 @@ static int parse_build_options(int argc, char **argv, CbsBuildOptions *options) 
             value = argument + 15;
         else if (strncmp(argument, "--library-path=", 15) == 0)
             value = argument + 15;
+        else if (strncmp(argument, "--from-phase=", 13) == 0)
+            value = argument + 13;
         else if (strncmp(argument, "--report=", 9) == 0)
             value = argument + 9;
         else if (strcmp(argument, "--arch") == 0 ||
@@ -1099,6 +1105,7 @@ static int parse_build_options(int argc, char **argv, CbsBuildOptions *options) 
                  strcmp(argument, "--jobs") == 0 ||
                  strcmp(argument, "--limit-address-space-mb") == 0 ||
                  strcmp(argument, "--command-path") == 0 ||
+                 strcmp(argument, "--from-phase") == 0 ||
                  strcmp(argument, "--report") == 0) {
             if (++index >= argc) {
                 cli_errorf("build", "CBS-E1001", "cli", 2,
@@ -1178,6 +1185,9 @@ static int parse_build_options(int argc, char **argv, CbsBuildOptions *options) 
         else if (strcmp(argument, "--library-path") == 0 ||
                  strncmp(argument, "--library-path=", 15) == 0)
             options->library_path = value;
+        else if (strcmp(argument, "--from-phase") == 0 ||
+                 strncmp(argument, "--from-phase=", 13) == 0)
+            options->from_phase = value;
         else if (strcmp(argument, "--report") == 0 ||
                  strncmp(argument, "--report=", 9) == 0)
             options->report_path = value;
@@ -1851,7 +1861,7 @@ static int build_file(const char *recipe, const char *architecture,
                       const CbsInputBinding *inputs, size_t input_count,
                       const CbsToolIdentity *tool_identities,
                       size_t tool_identity_count, long jobs,
-                      long address_space_mb) {
+                      long address_space_mb, const char *from_phase) {
     struct stat status;
     CbsFetchService service;
     CbsBuildEventSink event_sink = NULL;
@@ -2035,28 +2045,17 @@ static int build_file(const char *recipe, const char *architecture,
     /* Cache hits must work in a network-less image without libcurl. */
     (void)cbs_cli_fetch_service_with_ca(&service, fetch_error,
                                         sizeof(fetch_error), ca_file);
-    if (output_dir != NULL)
-        result = cbs_build_standalone_outputs_with_limits(
-            recipe, staged, output_dir, architecture, &service, cache,
-            finalize_command == NULL ? NULL : run_finalize_command,
-            finalize_command == NULL ? NULL : (void *)&finalize_policy,
-            finalize_identity, firmware_root,
-            prune_policy_path == NULL ? NULL : &prune_policy, command_path,
-            library_path, inputs, input_count, tool_identities,
-            tool_identity_count, effective_event_sink, effective_event_user,
-            report_path == NULL ? NULL : report_state.report.fingerprint, jobs,
-            address_space_mb);
-    else
-        result = cbs_build_standalone_with_limits(
-            recipe, staged, output, architecture, &service, cache,
-            finalize_command == NULL ? NULL : run_finalize_command,
-            finalize_command == NULL ? NULL : (void *)&finalize_policy,
-            finalize_identity, firmware_root,
-            prune_policy_path == NULL ? NULL : &prune_policy, command_path,
-            library_path, inputs, input_count, tool_identities,
-            tool_identity_count, effective_event_sink, effective_event_user,
-            report_path == NULL ? NULL : report_state.report.fingerprint, jobs,
-            address_space_mb);
+    result = cbs_build_standalone_from_phase(
+        recipe, staged, output_dir == NULL ? output : NULL, output_dir,
+        architecture, &service, cache,
+        finalize_command == NULL ? NULL : run_finalize_command,
+        finalize_command == NULL ? NULL : (void *)&finalize_policy,
+        finalize_identity, firmware_root,
+        prune_policy_path == NULL ? NULL : &prune_policy, command_path,
+        library_path, inputs, input_count, tool_identities,
+        tool_identity_count, effective_event_sink, effective_event_user,
+        report_path == NULL ? NULL : report_state.report.fingerprint, jobs,
+        address_space_mb, from_phase);
     if (event_stream != stderr)
         fclose(event_stream);
     if (destination_stream != NULL)
@@ -3096,7 +3095,8 @@ int main(int argc, char **argv) {
                           options.report_path,
                           options.inputs, options.input_count,
                           options.tool_identities, options.tool_identity_count,
-                          options.jobs, options.address_space_mb);
+                          options.jobs, options.address_space_mb,
+                          options.from_phase);
         free_inputs(&options);
         free_tool_identities(options.tool_identities,
                              options.tool_identity_count);

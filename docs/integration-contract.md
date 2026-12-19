@@ -125,6 +125,14 @@ bounds builds by cgroup should pass `build --limit-address-space-mb 0`, which
 sets no limit and leaves the command with what CBS has; any other value is that
 many MiB. Neither is in the build key.
 
+A build kept after a failure (the composer's `--staged` workspace) is continued
+with `build --from-phase PHASE`, where PHASE is the phase the event stream shows
+failing (#329). CBS verifies the sources again but does not extract them, and
+runs `check` after a resumed `install`. The workspace's `progress` file records
+the sources and phases of the run that extracted it; a resume is refused, exit 3
+with the reason, when the workspace has none, a source differs, or a phase
+before PHASE differs. An undeclared PHASE is refused with exit 3.
+
 The key binds each executable the recipe runs by digest, resolved through the
 approved command path; it does not hash the rest of the path. A firmware root
 and a tool directory are bound by content.
