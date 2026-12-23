@@ -1402,7 +1402,8 @@ static CbsNode *parse_upstream(CbsParser *parser) {
            current(parser)->kind != CBS_TOKEN_EOF) {
         CbsToken *value;
         CbsNode *property;
-        if (is_word(parser, "tag") || is_word(parser, "source")) {
+        if (is_word(parser, "tag") || is_word(parser, "source") ||
+            is_word(parser, "line")) {
             const char *name = current(parser)->text;
             CbsToken *name_token = advance(parser);
             value = consume_kind(parser, CBS_TOKEN_STRING,

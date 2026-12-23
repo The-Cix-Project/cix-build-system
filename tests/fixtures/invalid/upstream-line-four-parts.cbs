@@ -1,0 +1,17 @@
+package "p" {
+    version "1.2.3"
+    release 1
+    format "cixpkg"
+    upstream "http-index" {
+        line "1.2.3.4"
+        source "https://example.test/p-{version}.tar.gz"
+        verify origin
+    }
+    sources {
+        main "p" {
+            url "https://example.test/p-1.2.3.tar.gz"
+            sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+    }
+    build { write "${dest}/x" "x\n" chmod 0644 }
+}

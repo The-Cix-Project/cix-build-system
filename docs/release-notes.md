@@ -1,10 +1,10 @@
-# CBS v0.1.106 – v0.1.138, and the licence change
+# CBS v0.1.106 – v0.1.139, and the licence change
 
 For Cix maintainers, recipe authors, and anyone embedding CBS. It covers the
-licence decision of 2026-10-23 and the thirty-three releases of 2026-10-09 to
-2026-11-29, which closed forty-four tracker issues.
+licence decision of 2026-10-23 and the thirty-four releases of 2026-10-09 to
+2026-12-23, which closed forty-six tracker issues.
 
-Read the ten **Act on this** items if you read nothing else. Items 3 to 10 are
+Read the twelve **Act on this** items if you read nothing else. Items 3 to 12 are
 the ones that change what cixd sees from a build it already runs today.
 
 ## Licence and marks
@@ -379,6 +379,57 @@ cost: about 1.3 s per hash pass for a 371 MB file, against 22.7 s for the whole
 build. No corpus definition uses the word. The artifact format, the manifest and
 the installed header are unchanged. The design was agreed with cix, and the owner's
 go-ahead reached me through the box's maintainer; he has not read the ADR text.
+
+### 11. A failed build can be continued from its phase: `build --from-phase` (#329)
+
+A build that fails in `install` after an hour could only be rerun from nothing:
+a whole build extracts the main source again over the `${src}` the failed run
+kept, and that is refused. `cbs build --from-phase PHASE` continues in the
+workspace the failed run left (`--staged`). CBS still fetches and verifies every
+source against the recipe's digest, extracts none, and runs no phase before
+PHASE; `check` still runs after `install`. A whole build now writes a `progress`
+file once its sources are extracted, the digest of each source and of each phase's
+tokens, and a resume is refused with exit 3 and the reason when the workspace has
+none, a source differs, or a phase before PHASE differs. The phases it runs start
+over whatever the failed run left, so a phase that must tolerate that is the
+recipe's to write. The library entry point is `cbs_build_standalone_from_phase`;
+no layout changed, so `CBS_ABI_VERSION` did not. Like `--jobs` it is not in the
+build fingerprint.
+
+**Read this note as written by the person who released it, not who built it.** This
+change was landed by the project's dispatcher on 2026-12-19 and I did not write or
+review it. Before releasing it I ran the whole gate, and the gate had **evidently
+not been run on it**: its QA had read the patch only, because the test box lacked
+the `libarchive` and `libzstd` headers, and the commit could not have passed. Two things were wrong and are fixed in this
+release, neither in the engine: `tests/resume-test.sh` had been committed without its
+executable bit, so `make test` could not run it on any clean checkout, and
+`tests/fs-test.c` (not new, and failing on the `v0.1.138` tag too on a host whose
+`umask` is the usual `0002`) only passed under `0022`; it now sets its own. With
+both fixed the gate passes uncapped and under `ulimit -v 8388608`, with
+`resume-test` passing.
+
+### 12. `upstream` takes `http-index` and a release `line` (#332)
+
+cix is about to follow upstreams beyond kernel.org and Gitea (cix#828, cix ADR-0428)
+and two things were missing from the `upstream` block. **The provider `http-index`**
+is for a project whose releases are the files in a web directory (GNU mirrors,
+OpenSSH, curl, PostgreSQL). It takes the existing `source` and `verify`, needs its
+block (it has no defaults to stand on bare), and is only a name: CBS performs no
+discovery. **`line "TEXT"`** is the release line a package stays on: `line "3.13"`
+takes 3.13.18 and never 3.14.0. It is the word `any` or one to three dot-separated
+numbers, once. When it is numbers the recipe's own `version` must be on it, equal
+to it or starting with it followed by a character that is not a digit, with one
+leading `v` ignored: `10.4p1` is on `10`, `3.130.1` is not on `3.13`; a version off
+its line is `CPDL-E3004`. `cbs explain` reports it as `"line"` between `source` and
+`verify` and **omits the key** when undeclared, so a consumer that predates it sees
+the object it always saw. `cbs revise` keeps it, and refuses a revision to a version
+off it (exit 3, nothing written) because it validates the revised recipe.
+
+**Act on this.** cixd already reads both. An engine older than this release refuses a
+recipe that uses either, so the engine that runs `explain` at publish and the engine
+that runs `build` must both be on this release first. No corpus definition declares a
+`line` or `http-index` yet (3420 definitions at `origin/main` `ab83ea62`, 609 with an
+`upstream` block, all validating), so nothing changes until one does.
 
 ## New capability: several packages from one recipe
 
@@ -797,15 +848,16 @@ implementation accepts.
 
 ## Verification
 
-`make -j1 test` is the gate: 57 test groups, run by hand, offline. Every release
+`make -j1 test` is the gate: 59 test groups, run by hand, offline. Every release
 above passed it before the commit, after the commit, and again from the tagged
-checkout. The parser and validation suite is 90 cases, and they also pass under
-TCC bounds instrumentation (`tcc -b`), re-run at v0.1.138.
+checkout. The parser and validation suite is 95 cases, and they also pass under
+TCC bounds instrumentation (`tcc -b`), re-run at v0.1.139.
 
 The broader check is the recipe corpus, which is not in this repository:
-**2968 CPDL definitions across 306 distinct packages, all validating** against
-v0.1.138 at `origin/main` `c491e3fe` on 2026-11-29, up from 1010 and 181 four
-weeks earlier with no shell recipes remaining. The figure moved six times in one
+**3420 CPDL definitions across 319 distinct packages, all validating** against
+v0.1.139 at `origin/main` `ab83ea62` on 2026-12-23, up from 1010 and 181 on
+2026-10-09 with no shell recipes remaining. 609 of them declare an `upstream`
+block, none yet a `line`. The figure moved six times in one
 day on 2026-10-31 and has not stopped, which is why no living document carries
 it and it is quoted only here, in a dated record. Two of the facts the design
 leans on were re-counted at v0.1.131 and are unchanged at v0.1.132: still no definition declares `tools`, and
@@ -914,7 +966,7 @@ dated, and re-measure anything you are about to depend on.
 ## Where to read more
 
 Each issue has a record under [`docs/reviews/`](reviews/README.md) stating the
-decision, its evidence, and the acceptance criteria met: #282–#325 cover this
+decision, its evidence, and the acceptance criteria met: #282–#325, #329 (landed without one) and #332 cover this
 run. [ADR-0038](adr/0038-multiple-package-outputs.md) carries the reasoning for
 multiple outputs, including the alternatives rejected. Those records are
 history — they describe the implementation at their close date.

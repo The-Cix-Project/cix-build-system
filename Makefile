@@ -109,6 +109,7 @@ test: $(TARGET) upstream-test recipe-test
 	./tests/jobs-option-test.sh ./$(TARGET)
 	./tests/limit-option-test.sh ./$(TARGET)
 	./tests/resume-test.sh ./$(TARGET)
+	./tests/upstream-line-test.sh ./$(TARGET)
 	./tests/verbatim-test.sh ./$(TARGET)
 	./tests/doctor-test.sh ./$(TARGET)
 	./tests/install-contract-test.sh

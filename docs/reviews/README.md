@@ -10,7 +10,7 @@ work, and [repository status](../repository-status.md) on what this repository
 owns now. The absence of a record does not mean an issue is open — some closed
 without one.
 
-All 182 records, by issue number:
+All 183 records, by issue number:
 
 - [Issue #1 validation: CPDL 1.0 grammar and diagnostics](issue-0001-validation.md)
 - [Issue #2 validation: CPDL lexer, parser, AST, and validator](issue-0002-validation.md)
@@ -194,3 +194,4 @@ All 182 records, by issue number:
 - [Issue #323 validation: A recipe cannot declare a staged file that must stay byte-exact (an embedder's finalize strips it)](issue-0323-validation.md)
 - [Issue #324 validation: A build command's address space is capped at 8 GiB with no way to raise it: node/V8 builds cannot run](issue-0324-validation.md)
 - [Issue #325 validation: limit-option-test.sh fails when the test itself runs under an inherited hard address-space limit (a recipe check phase)](issue-0325-validation.md)
+- [Issue #332 validation: upstream: a release line, and a provider for a directory listing](issue-0332-validation.md)

@@ -1,6 +1,6 @@
 # CBS user manual
 
-This manual describes CBS v0.1.138 and the CPDL 1.0/CIXPKG v2 interfaces shipped
+This manual describes CBS v0.1.139 and the CPDL 1.0/CIXPKG v2 interfaces shipped
 with that release. For an installed system, confirm the binary with
 `cbs --version`; keep the executable, `libcbs.a`, and `cbs/cbs.h` from the same
 release when embedding the library.
@@ -744,14 +744,21 @@ execution metadata; cixd decides whether the operator's memory ceiling can
 accommodate it.
 
 `upstream` names a release-discovery provider and may carry `tag`, `source`,
-and exactly one `verify` policy. The bare form remains valid. Templates use
+`line`, and exactly one `verify` policy. The bare form remains valid for
+`kernel.org` and `gitea-releases`. `line "3.13"` is the release line a package
+stays on, so discovery takes 3.13.18 and never 3.14.0: it is `any`, or one to three
+dot-separated numbers, and when it is numbers the recipe's `version` must be on it
+(`10.4p1` is on line `10`, `3.130.1` is not on `3.13`), or validation refuses the
+recipe, which is how `cbs revise` refuses a revision to another line. It is
+reported by `cbs explain` beside `tag` and `source`. Templates use
 `{version}` and may use `{major}` where the provider supports it. A checksum
 list URL may omit `{version}` when it covers a release directory; a signature
 URL must include it. It does not
 replace the pinned source URL or digest in CPDL 1.0. CBS validates and reports
 the declaration but never performs discovery or network verification.
 `kernel.org`, `gitea-releases`, `gitea-tags`, `github-tags`, `github-releases`,
-and `gnu` are the registered provider names. The one `verify` policy is one of
+`gnu` and `http-index` are the registered provider names; `http-index` is for a
+project whose releases are the files in a web directory, and needs its block. The one `verify` policy is one of
 `origin`, `signed-tag { key "..." }`, `signature "NAME" { url "..." key "..." }`
 or `checksums "NAME" { url "..." key "..." }`; a `signature` URL must contain
 `{version}`, and a `checksums` URL may omit it when it names a per-directory list. `build_image` and `capability` describe what an orchestrator must

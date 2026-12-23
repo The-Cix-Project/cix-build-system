@@ -890,6 +890,11 @@ int main(int argc, char **argv) {
         fputs("usage: fs-test RECIPE.cbs\n", stderr);
         return 2;
     }
+    /* The assertions check exact file modes, which depend on the caller's
+     * umask: under the usual per-user 0002 a staged library is 0664 and not
+     * 0644, so the test failed on the v0.1.138 tag on any such host.  A test
+     * states the umask it assumes. */
+    umask(022);
     if (run_test(argv[1]) != 0) {
         fputs("filesystem execution tests: FAIL\n", stderr);
         test_remove_tree(base);

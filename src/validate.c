@@ -1029,13 +1029,52 @@ static int valid_upstream_template(const char *template, int require_version) {
     return !require_version || version;
 }
 
+/* An upstream release line (#332): the word `any`, or one to three dot-separated
+ * numbers such as `3.13`.  A number is a run of digits, so `3.`, `.3`, `3..13`,
+ * `3.13.1.2` and `v3` are not lines. */
+static int valid_upstream_line(const char *line) {
+    size_t components = 0;
+    const char *cursor = line;
+
+    if (line == NULL)
+        return 0;
+    if (strcmp(line, "any") == 0)
+        return 1;
+    for (;;) {
+        size_t digits = strspn(cursor, "0123456789");
+        if (digits == 0)
+            return 0;
+        ++components;
+        cursor += digits;
+        if (*cursor == '\0')
+            return components <= 3;
+        if (*cursor != '.')
+            return 0;
+        ++cursor;
+    }
+}
+
+/* Is `version` on the numeric `line`?  It is equal to it, or starts with it
+ * followed by a character that is not a digit, so `10.4p1` is on `10` and
+ * `3.130.1` is not on `3.13`.  One leading `v` of the version is ignored. */
+static int version_on_line(const char *version, const char *line) {
+    size_t length = strlen(line);
+
+    if (version[0] == 'v')
+        ++version;
+    return strncmp(version, line, length) == 0 &&
+           !(version[length] >= '0' && version[length] <= '9');
+}
+
 /* Validate one structured upstream declaration and its provider contract. */
 static void validate_upstream(Validator *validator, const CbsNode *item) {
     size_t index;
     size_t tag_count = 0;
     size_t source_count = 0;
     size_t verify_count = 0;
+    size_t line_count = 0;
     const CbsNode *source = NULL;
+    const CbsNode *line = NULL;
     const char *version = NULL;
 
     if (item->value == NULL || item->value[0] == '\0')
@@ -1046,6 +1085,7 @@ static void validate_upstream(Validator *validator, const CbsNode *item) {
              strcmp(item->value, "gitea-tags") != 0 &&
              strcmp(item->value, "github-tags") != 0 &&
              strcmp(item->value, "github-releases") != 0 &&
+             strcmp(item->value, "http-index") != 0 &&
              strcmp(item->value, "gnu") != 0)
         validation_error(validator, item, "CPDL-E3006",
                          "unsupported upstream discovery provider");
@@ -1066,12 +1106,20 @@ static void validate_upstream(Validator *validator, const CbsNode *item) {
         if (property->name == NULL ||
             (strcmp(property->name, "tag") != 0 &&
              strcmp(property->name, "source") != 0 &&
+             strcmp(property->name, "line") != 0 &&
              strcmp(property->name, "verify") != 0)) {
             validation_error(validator, property, "CPDL-E3006",
                              "unknown upstream parameter");
             continue;
         }
-        if (strcmp(property->name, "tag") == 0) {
+        if (strcmp(property->name, "line") == 0) {
+            ++line_count;
+            line = property;
+            if (!valid_upstream_line(property->value))
+                validation_error(validator, property, "CPDL-E3004",
+                                 "upstream line must be any or one to three "
+                                 "dot-separated numbers");
+        } else if (strcmp(property->name, "tag") == 0) {
             ++tag_count;
             if (property->value == NULL ||
                 !valid_upstream_template(property->value, 1))
@@ -1137,6 +1185,17 @@ static void validate_upstream(Validator *validator, const CbsNode *item) {
     if (tag_count > 1 || source_count > 1 || verify_count != 1)
         validation_error(validator, item, "CPDL-E3002",
                          "upstream parameters must contain at most one tag and source and exactly one verify");
+    if (line_count > 1)
+        validation_error(validator, item, "CPDL-E3002",
+                         "upstream parameters must contain at most one line");
+    /* A line other than `any` is a promise about the version: the recipe's own
+     * version is on it, so a revision to another line is a refusal here, in
+     * validation, and `cbs revise` meets it the same way (#332). */
+    if (line != NULL && line->value != NULL &&
+        valid_upstream_line(line->value) && strcmp(line->value, "any") != 0 &&
+        version != NULL && !version_on_line(version, line->value))
+        validation_error(validator, line, "CPDL-E3004",
+                         "package version is not on the declared upstream line");
     if (source_count == 1 && source != NULL && version != NULL) {
         const CbsNode *source_template = NULL;
         size_t source_index;

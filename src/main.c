@@ -1271,12 +1271,19 @@ static void print_upstream_json(const CbsNode *upstream) {
     const CbsNode *tag = upstream_property(upstream, "tag");
     const CbsNode *source = upstream_property(upstream, "source");
     const CbsNode *verify = upstream_property(upstream, "verify");
+    const CbsNode *line = upstream_property(upstream, "line");
     fputs("{\"provider\":", stdout);
     print_json_string(upstream->value);
     fputs(",\"tag\":", stdout);
     print_json_string(tag == NULL ? NULL : tag->value);
     fputs(",\"source\":", stdout);
     print_json_string(source == NULL ? NULL : source->value);
+    /* Absent, not null, when the recipe declares no line: a consumer that
+     * predates it sees the object it always saw (#332). */
+    if (line != NULL) {
+        fputs(",\"line\":", stdout);
+        print_json_string(line->value);
+    }
     fputs(",\"verify\":", stdout);
     if (verify == NULL) {
         fputs("null", stdout);

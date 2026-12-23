@@ -283,6 +283,7 @@ verbatim-declaration     = "verbatim", "file", path-value ;
 upstream-declaration     = "upstream", string, [ "{", { upstream-item }, "}" ] ;
 upstream-item            = "tag", string
                          | "source", string
+                         | "line", string
                          | "verify", ( "origin"
                          | "signature", string, "{", "url", string, "key", string, "}"
                          | "checksums", string, "{", "url", string, "key", string, "}"
@@ -304,14 +305,25 @@ image or grant a capability. A non-TCC compiler requires a matching
 permitted exception to the TCC compiler policy.
 `upstream` identifies a registered release-discovery provider; CPDL 1.0
 currently registers `kernel.org`, `gitea-releases`, `gitea-tags`,
-`github-tags`, `github-releases`, and `gnu`. The bare form remains valid for
-providers using their defaults. The optional block supplies a tag pattern, a
-source URL template, and exactly one verification policy. Templates must use
+`github-tags`, `github-releases`, `gnu`, and `http-index`, the last for a project
+whose releases are the files in a web directory listing. The bare form remains
+valid for providers using their defaults, which `http-index` has none of, so it
+is declared with a block. The optional block supplies a tag pattern, a
+source URL template, a release line, and exactly one verification policy. Templates must use
 `{version}`; `{major}` is also accepted for providers such as `kernel.org`.
 The URL inside `verify checksums` may omit `{version}` when it names a
 per-directory checksum list, but `verify signature` URLs must include it.
+The optional `line` names the release line a package stays on: `line "3.13"`
+takes 3.13.18 and never 3.14.0. Its value is the word `any`, or one to three
+dot-separated numbers, and it may be declared once. When it is numbers, the
+recipe's own `version` must be on that line: equal to it, or starting with it
+followed by a character that is not a digit, ignoring one leading `v`, so `10.4p1`
+is on line `10` and `3.130.1` is not on line `3.13`. A version off its line is a
+validation error (`CPDL-E3004`), which is how `cbs revise` refuses a revision to
+another line, and it keeps the line it was given. `cbs explain` reports the line
+beside `tag` and `source`, and omits it when the recipe declares none.
 CBS validates this metadata and reports it, but never discovers, fetches, or
-verifies a release. The declared source URL and digest remain the immutable
+verifies a release (#332). The declared source URL and digest remain the immutable
 build input until an orchestrator selects a new release.
 
 `resources` is execution metadata. Its `memory` value is a positive integer

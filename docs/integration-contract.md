@@ -24,7 +24,11 @@ image, compose tools, resolve identity, and populate its cache.
 The `upstream` field is always an object when declared:
 `{"provider":"gitea-tags","tag":"v{version}","source":"...",`
 `"verify":{"method":"origin"}}`. Bare declarations are represented with
-null `tag`, `source`, and `verify` fields, so cixd has one stable shape.
+null `tag`, `source`, and `verify` fields, so cixd has one stable shape. A
+declared release `line` (#332) is a `"line":"3.13"` string between `source` and
+`verify`, and the key is absent when the recipe declares none, so a consumer that
+predates it sees the object it always saw. The provider `http-index` is a name
+only: CBS performs no discovery.
 
 For controlled recipe maintenance, cixd or another operator-facing tool may
 invoke `cbs revise`. It is a pure, validated byte-preserving transform for
