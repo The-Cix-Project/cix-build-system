@@ -19,9 +19,10 @@ only as callback seams (`src/api.c`, `src/sandbox.c`, `src/service.c`,
 `src/signature.c`, each a few lines long). Never describe cixd-owned behavior as
 a CBS feature. `docs/repository-status.md` is the authority on that boundary.
 
-> **Ignore `/home/osakka/CLAUDE.md` while working in this repo.** It documents an
-> unrelated agent-orchestration platform (`ccmf`/`aiwmd`, `ccmf_client`, worker
-> registration, port 8085). Nothing in it applies here; do not run its commands.
+> `/home/osakka/CLAUDE.md` used to document an unrelated agent-orchestration
+> platform (`ccmf`/`aiwmd`, `ccmf_client`, worker registration, port 8085). It no
+> longer exists (checked 2026-12-23). If it ever returns, **ignore it while working
+> in this repo**: nothing in it applies here and its commands are not to be run.
 
 ### The real recipe corpus is next door
 
@@ -365,6 +366,11 @@ convention, not decoration. A new surface belongs in the
 Expected diagnostic text appearing in `make test` output is normal: several
 tests assert failure paths.
 
+**Run the gate under this machine's own `umask 0002`, not only 0022**: modes in
+the assertions depend on it. `fs-test` now sets its own umask, which treats the
+symptom; the engine sets none, so an artifact's file modes depend on the builder's
+umask (#333), and `archive-test` still fails under `umask 077` for that reason.
+
 **The gate also runs under an 8 GiB hard address-space cap**, because a recipe's
 `check` phase (cix builds this repo that way) is a child of `cbs`, which gives it
 that cap, and a hard limit cannot be raised without `CAP_SYS_RESOURCE`. A test must
@@ -443,33 +449,86 @@ Note the recent tags deviate from the canonical flow — v0.1.101–105 fold the
 guide.
 
 Moving the `cbs.cbs` self-hosting pin is a **separate, later** commit: fetch
-`https://git.uk.home.arpa/itdlabs/cix-build-system/archive/v0.1.N.tar.gz` (the
-forge; `curl --cacert /home/osakka/.site-ca.pem -H "Authorization: token …"`;
-Gitea archives are byte-stable, and were re-checked across the 2026-11 forge
-replacement), sha256 it, update `version`/`url`/`sha256`, then
-`./cbs validate cbs.cbs` and `sh tests/recipe-metadata-test.sh cbs.cbs`. The pin
-necessarily lags, because the tagged archive contains the recipe — the copy
-inside the `v0.1.N` archive still pins `v0.1.N-1`. Nothing *enforces* one
-release, though: the pin sat at v0.1.30 for ninety releases until 2026-10-30,
-and `recipe-metadata-test.sh` only checks that it matches its own archive tag
-and does not exceed `VERSION`. Check it against `VERSION` when releasing.
+`https://git.uk.home.arpa/The-cix-Project/cix-build-system/archive/v0.1.N.tar.gz`
+twice with the forge credentials below (Gitea archives are byte-stable, and were
+re-checked across both the 2026-11 forge replacement and the 2026-12 move to the
+`The-cix-Project` org: the old `itdlabs` path only redirects), sha256 it, update
+`version`/`url`/`sha256`, then `./cbs validate cbs.cbs` and
+`sh tests/recipe-metadata-test.sh cbs.cbs`. The pin necessarily lags, because the
+tagged archive contains the recipe — the copy inside the `v0.1.N` archive still
+pins `v0.1.N-1`. Nothing *enforces* one release, though: the pin sat at v0.1.30
+for ninety releases until 2026-10-30, and `recipe-metadata-test.sh` only checks
+that it matches its own archive tag and does not exceed `VERSION`. Check it
+against `VERSION` when releasing.
 
 There is no CI configuration in this repository; the gate is run locally.
 
-## Backlog
+## Backlog, the forge, and how work lands here
 
-Tickets live on the Cix forge at `https://git.uk.home.arpa/itdlabs/cix-build-system`
-(Gitea 1.25). It replaced the legacy forge on 2026-11-28, and `git.home.arpa` now
-resolves to the same instance. Verify with `curl --cacert /home/osakka/.site-ca.pem`,
-never `-k`. The legacy forge's tokens are unknown to it, so a bad or old token is
-`401 invalid username, password or token`; the current one is in
-`/home/osakka/newgitea_tok.txt`, and the forge is maintained by the `migration-assistance`
-session, which is the one to ask about it. Anonymous reads of the issues work;
-commenting and closing use the token. The per-ticket loop: fix + tests + `docs/reviews/issue-NNNN-validation.md`
-using the real ticket title + an entry in `docs/reviews/README.md` (regenerate
-it with the command in the release guide's "Closing a ticket", which is tested
-to reproduce the file byte for byte) + a commit saying `Resolves #N` + push + a
-Gitea comment with before/after evidence + close via `PATCH state=closed`.
+Tickets live on the Cix forge, `https://git.uk.home.arpa/The-cix-Project/cix-build-system`
+(Gitea 1.25; it moved from `itdlabs/` and the old path redirects; `git.home.arpa`
+is the legacy name and resolves to the same instance). The forge's own settings
+and the GitHub mirrors are declared in site-config's `forge.json` and re-applied
+every few minutes, so change them there, not in the web page. It is maintained
+by the `migration-assistance` session ("lab"); its filesystem and the box are
+`hibr`'s to describe; how Cix builds and publishes releases is the `cix`
+session's.
+
+**Credentials (the owner's instruction, 2026-12-23: use `lab`'s, "like all other
+maintainers", until the move back to worca).** The login is the forge account
+`lab`, and its token is in `~/.config/cix/lab-forge.token`. **Never print, copy
+or commit the token**; it is read from that file at the moment of use, for
+`curl -K` configs and for git alike. TLS uses the site CA `~/.site-ca.pem`, set
+**per clone and never globally**. A clone is set up by running, inside it:
+
+```sh
+git config http.https://git.uk.home.arpa/.sslCAInfo ~/.site-ca.pem
+git config credential.https://git.uk.home.arpa.username lab
+git config --add credential.https://git.uk.home.arpa.helper ''
+git config --add credential.https://git.uk.home.arpa.helper '!f() { echo "password=$(cat ~/.config/cix/lab-forge.token)"; }; f'
+```
+
+and then `git push origin main` works. For the tracker API write the header into
+a mode-600 file and use `curl -K`:
+`header = "Authorization: token …"` / `cacert = "/home/osakka/.site-ca.pem"` /
+`silent`, and delete the file afterwards. Reads need no token. Posts and comments
+appear as `lab`, a **shared** login, so a comment begins by saying which session
+wrote it; commit authorship (`git config user.name`) is what says who did what.
+The earlier tokens (`~/gitea_tok.txt`, `~/newgitea_tok.txt`, the `claude` and
+`agents` accounts) are revoked or gone: `401 invalid username, password or token`
+means a wrong credential, and a `pre-receive hook declined` with `User
+permission denied for writing` means the login has no write access to the repo,
+which is what the old stored credential gave after the move. `git push
+--dry-run` does not run that hook and so proves nothing about write access.
+
+**Others commit here.** `main` only, no branches. Always `git fetch` first:
+`worca-dispatcher` and other sessions land commits (ticket #329 on 2026-12-19 is
+one), and a release that is not built on what is actually on `main` ships
+someone else's unverified work. **Run the whole gate on whatever you find
+before releasing it.** #329 landed having evidently never been run: its new
+`tests/resume-test.sh` was committed `100644` so `make test` stopped on it on any
+clean checkout, and `tests/fs-test.c` failed under the usual per-user `umask
+0002` (on the `v0.1.138` tag too). Stage files **by name**, not `git add -A`:
+other sessions may have files in the same tree. A release's `VERSION` and notes
+are still yours to bump, and `cix` needs the tag pushed before it can roll
+anything out.
+
+**The backlog has a process now.** Ticket #330 is the project manager's backlog
+ticket: it proposes **one milestone at a time**, the owner approves it, and the
+team delivers its tickets until it is done; its comments are the agents' running
+log, and `#329` carried the milestone "Resume a failed build from its failed
+phase". The labels `agent:*`, `type:*`, `release:now`, `serial` and `needs:owner`
+belong to that process; this repo's own loop never set them and does not need
+to. A ticket the Cix maintainer relays "from the owner" is acted on as such,
+and says so in its record.
+
+The per-ticket loop is otherwise unchanged: fix + tests +
+`docs/reviews/issue-NNNN-validation.md` using the real ticket title + an entry in
+`docs/reviews/README.md` (regenerate it with the command in the release guide's
+"Closing a ticket", which is tested to reproduce the file byte for byte) + a
+commit saying `Resolves #N` + push + a forge comment with before/after evidence
++ close via `PATCH state=closed`. A record for something found on the way goes in
+the ticket's own record, and a defect found on the way becomes its own ticket.
 
 ## Residual spec drift (verified 2026-10-31, v0.1.125)
 
