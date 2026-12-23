@@ -4,7 +4,7 @@ An ADR records a decision, its rationale, its consequences, and any question
 left deliberately undecided. Once accepted, an ADR is not rewritten to hide a
 changed decision; a later ADR supersedes it, and ADR-0029 states that rule.
 
-This index is complete. All 40 records, in order:
+This index is complete. All 41 records, in order:
 
 - [ADR-0001](0001-cbs-and-cpdl.md) — Establish CBS and CPDL
 - [ADR-0002](0002-cbs-bootstrap-and-libraries.md) — Bootstrap CBS and permit linked base libraries
@@ -46,6 +46,7 @@ This index is complete. All 40 records, in order:
 - [ADR-0038](0038-multiple-package-outputs.md) — Several packages from one recipe
 - [ADR-0039](0039-links-on-a-static-executable.md) — `links` on a statically linked executable
 - [ADR-0040](0040-verbatim-file.md) — A staged file that must stay byte-exact
+- [ADR-0041](0041-a-recipe-reads-a-projects-own-lockfile.md) — A recipe reads a project's own lockfile
 
 The decisions a newcomer needs first are ADR-0001 (why CBS and CPDL exist),
 ADR-0008 (the command surface and its exit statuses), and ADR-0015 (where CBS

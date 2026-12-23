@@ -104,7 +104,7 @@ machine-readable version/ABI/verb manifest. Every failable verb accepts
 src/        the engine (~17k lines C11) and both headers
 tests/      *.c focused tests, *.sh contract tests, fixtures/
 recipes/    zstd.cbs — the one build-tested qualification recipe
-docs/       spec/ (normative), adr/ (40 decisions), guides/, reviews/ (closed-ticket evidence)
+docs/       spec/ (normative), adr/ (41 decisions), guides/, reviews/ (closed-ticket evidence)
 cbs.cbs     CBS's own self-hosting recipe (its pin necessarily lags a release)
 COPYING*    COPYING is GPLv3, COPYING.LESSER the LGPLv3: LGPL-3.0-or-later
 TRADEMARK   the Cix marks policy (TRADEMARK.md), separate from the licence
@@ -389,7 +389,7 @@ failed on the first Cix host (#325). Before a release, also run
    `docs/integration-contract.md` + `docs/library.md` (embedders),
    `docs/guides/ci-and-release.md` (maintainers).
 6. `docs/adr/README.md` and `docs/reviews/README.md` — complete generated
-   indexes of all 40 decisions and all 183 validation records. The records are
+   indexes of all 41 decisions and all 183 validation records. The records are
    **historical**: they over-claim scope and describe past state, and absence of
    a record does not mean a ticket is open. Regenerate an index from the
    filesystem rather than hand-editing it when adding to either directory.

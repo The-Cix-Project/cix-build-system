@@ -74,7 +74,7 @@ Open work is tracked in the issue tracker, not in these documents.
 
 ## History
 
-- [Architecture decision records](adr/README.md) — all 40, with the rule that a
+- [Architecture decision records](adr/README.md) — all 41, with the rule that a
   decision is superseded rather than rewritten
 - [Validation records](reviews/README.md) — all 183, one per closed issue,
   describing the implementation at that issue's close date rather than today
