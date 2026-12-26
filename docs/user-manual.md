@@ -1007,6 +1007,9 @@ with `[net] offline = true`, which the recipe passes as `cargo build --locked
 --config "${build}/vendor.config.toml"`. The manifest records each resolved crate
 as `lock-source`. Stage 1 reads crates.io only and refuses a `git+` dependency,
 another registry, a missing checksum, and a crate that does not unpack to one
+directory named for it. `cbs lock` unpacks the lockfile into a scratch directory
+under `$TMPDIR`, or `/tmp` when it is unset, and removes it; a host with no
+`/tmp` of its own sets `TMPDIR`, and the refusal names the directory it tried.
 directory named for it. `cbs explain --json` lists the declarations as `locks`.
 
 `copy` is not recursive. `move` stays within the CBS filesystem and does not

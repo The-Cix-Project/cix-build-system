@@ -340,8 +340,8 @@ int cbs_lock_read_archive(const char *archive_path, const char *member,
     if (snprintf(scratch, sizeof(scratch), "%s/.cbs-lock-XXXXXX",
                  scratch_parent) >= (int)sizeof(scratch) ||
         mkdtemp(scratch) == NULL) {
-        snprintf(error, size, "cannot make a scratch directory: %s",
-                 strerror(errno));
+        snprintf(error, size, "cannot make a scratch directory in %s: %s",
+                 scratch_parent, strerror(errno));
         return 0;
     }
     members[0] = member;
