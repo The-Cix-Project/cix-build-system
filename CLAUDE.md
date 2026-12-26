@@ -476,7 +476,10 @@ by the `migration-assistance` session ("lab"); its filesystem and the box are
 session's.
 
 **Credentials (the owner's instruction, 2026-12-23: use `lab`'s, "like all other
-maintainers", until the move back to worca).** The login is the forge account
+maintainers", until the move back to worca; **no date** — asked of the
+migration-assistance session 2026-12-26: use `lab`'s login until the owner says
+this repository becomes a Worca product or gives this session an account of its
+own, and that session then gives the steps).** The login is the forge account
 `lab`, and its token is in `~/.config/cix/lab-forge.token`. **Never print, copy
 or commit the token**; it is read from that file at the moment of use, for
 `curl -K` configs and for git alike. TLS uses the site CA `~/.site-ca.pem`, set
