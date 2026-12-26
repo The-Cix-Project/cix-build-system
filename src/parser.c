@@ -1668,6 +1668,42 @@ static CbsNode *parse_verbatim(CbsParser *parser) {
     return node;
 }
 
+/* Parse `lock KIND { source NAME file PATH into PATH }` (ADR-0041): a declared
+ * source holds the project's own lockfile.  The three properties are stored as
+ * children and checked, one each, by the validator. */
+static CbsNode *parse_lock(CbsParser *parser) {
+    CbsToken *keyword = current(parser);
+    CbsToken *kind, *value;
+    CbsNode *node, *property;
+
+    advance(parser);
+    kind = consume_kind(parser, CBS_TOKEN_STRING, "lock kind");
+    node = cbs_node_create(CBS_NODE_LOCK, keyword->location);
+    if (kind != NULL)
+        node->value = cbs_duplicate(kind->text);
+    consume_kind(parser, CBS_TOKEN_LBRACE, "{");
+    while (!parser->failed && current(parser)->kind != CBS_TOKEN_RBRACE &&
+           current(parser)->kind != CBS_TOKEN_EOF) {
+        CbsToken *name;
+        if (!is_word(parser, "source") && !is_word(parser, "file") &&
+            !is_word(parser, "into")) {
+            expected(parser, "source, file, or into");
+            break;
+        }
+        name = advance(parser);
+        value = consume_kind(parser, CBS_TOKEN_STRING, "lock property value");
+        property = cbs_node_create(CBS_NODE_PROPERTY, name->location);
+        property->name = cbs_duplicate(name->text);
+        if (value != NULL) {
+            property->value = cbs_duplicate(value->text);
+            property->flag = value->kind;
+        }
+        cbs_node_add(node, property);
+    }
+    consume_kind(parser, CBS_TOKEN_RBRACE, "}");
+    return node;
+}
+
 /* Parse the next package-level declaration or phase. */
 static CbsNode *parse_package_item(CbsParser *parser) {
     CbsToken *keyword = current(parser);
@@ -1740,6 +1776,8 @@ static CbsNode *parse_package_item(CbsParser *parser) {
         return parse_privileged(parser);
     if (is_word(parser, "verbatim"))
         return parse_verbatim(parser);
+    if (is_word(parser, "lock"))
+        return parse_lock(parser);
     if (is_word(parser, "output"))
         return parse_output(parser);
     if (phase_word(parser)) {

@@ -644,9 +644,164 @@ done:
     return result;
 }
 
+static void pipeline_error(const char *recipe, const char *source,
+                           CbsLocation location, const char *step,
+                           const char *detail);
+
+/* The crates the recipe's locks pin (ADR-0041), as a set of sources that are
+ * fetched, verified and recorded like declared ones.  The lists own the names
+ * and checksums the set points into. */
+typedef struct {
+    CbsSourceSet set;
+    CbsLockList *lists;
+    size_t list_count;
+} LockState;
+
+static void lock_state_destroy(LockState *state) {
+    size_t index;
+    cbs_source_set_destroy(&state->set);
+    for (index = 0; index < state->list_count; ++index)
+        cbs_lock_list_destroy(&state->lists[index]);
+    free(state->lists);
+    memset(state, 0, sizeof(*state));
+}
+
+/* Make DIRECTORY and the parents it lacks, each private to the builder. */
+static int make_path(const char *directory) {
+    char path[4096];
+    size_t index;
+
+    if (snprintf(path, sizeof(path), "%s", directory) >= (int)sizeof(path))
+        return 0;
+    for (index = 1; path[index] != '\0'; ++index) {
+        if (path[index] != '/')
+            continue;
+        path[index] = '\0';
+        if (mkdir(path, 0700) != 0 && errno != EEXIST)
+            return 0;
+        path[index] = '/';
+    }
+    return mkdir(path, 0700) == 0 || errno == EEXIST;
+}
+
+/* Read each declared lock out of its verified source, fetch what it pins by
+ * checksum as declared sources are fetched, and, unless a resume keeps the
+ * tree, unpack each crate into place and write the cargo configuration.  The
+ * build has no network: a crate that is neither cached nor handed in fails
+ * here, naming it. */
+static int lock_state_prepare(LockState *state, const CbsNode *document,
+                              const CbsSourceSet *sources,
+                              const char *cache, const char *workspace,
+                              const char *build, int resume,
+                              const CbsFetchService *service,
+                              const char *recipe, const char *text,
+                              const CbsExecutionContext *context) {
+    const CbsNode *package = document->children[0];
+    const char *version = NULL;
+    char scratch[4096], error[1024];
+    size_t item, total = 0, lock_count = 0, lock_index = 0, entry, filled = 0;
+    const CbsNode **locks;
+
+    memset(state, 0, sizeof(*state));
+    for (item = 0; item < package->child_count; ++item) {
+        if (package->children[item]->kind == CBS_NODE_LOCK)
+            ++lock_count;
+        else if (package->children[item]->kind == CBS_NODE_VERSION)
+            version = package->children[item]->value;
+    }
+    if (lock_count == 0)
+        return 1;
+    snprintf(scratch, sizeof(scratch), "%s/tmp", workspace);
+    state->lists = cbs_allocate(lock_count * sizeof(*state->lists));
+    locks = cbs_allocate(lock_count * sizeof(*locks));
+    for (item = 0; item < package->child_count; ++item) {
+        const CbsNode *lock = package->children[item];
+        const CbsSource *held = NULL;
+        char member[4096];
+        size_t each;
+        if (lock->kind != CBS_NODE_LOCK)
+            continue;
+        for (each = 0; each < sources->count; ++each)
+            if (strcmp(sources->items[each].name,
+                       cbs_lock_property(lock, "source")) == 0)
+                held = &sources->items[each];
+        error[0] = '\0';
+        if (held == NULL || held->verified_path == NULL || version == NULL ||
+            !cbs_lock_member(lock, package->value, version, member,
+                             sizeof(member))) {
+            pipeline_error(recipe, text, lock->location, "lock",
+                           "the lock's source or file cannot be resolved");
+            goto failure;
+        }
+        if (!cbs_lock_read_archive(held->verified_path, member, scratch,
+                                   &state->lists[lock_index], error,
+                                   sizeof(error), recipe, text,
+                                   lock->location)) {
+            pipeline_error(recipe, text, lock->location, "lock", error);
+            goto failure;
+        }
+        total += state->lists[lock_index].count;
+        locks[lock_index++] = lock;
+        state->list_count = lock_index;
+    }
+    state->set.items = cbs_allocate((total + 1) * sizeof(*state->set.items));
+    state->set.count = total;
+    for (item = 0; item < lock_index; ++item)
+        for (entry = 0; entry < state->lists[item].count; ++entry) {
+            CbsLockEntry *crate = &state->lists[item].entries[entry];
+            CbsSource *source = &state->set.items[filled++];
+            memset(source, 0, sizeof(*source));
+            source->kind = "lock";
+            source->name = crate->name;
+            source->url_count = 2;
+            source->urls = cbs_allocate(2 * sizeof(*source->urls));
+            source->urls[0] = crate->urls[0];
+            source->urls[1] = crate->urls[1];
+            source->sha256 = crate->checksum;
+        }
+    if (total > 0 &&
+        !cbs_sources_verify_with_events(&state->set, cache, service, recipe,
+                                        text, locks[0]->location, context))
+        goto failure;
+    filled = 0;
+    for (item = 0; !resume && item < lock_index; ++item) {
+        const char *relative = cbs_lock_into_relative(locks[item]);
+        char into[4096];
+        if (snprintf(into, sizeof(into), "%s/%s", build, relative) >=
+                (int)sizeof(into) ||
+            !make_path(into)) {
+            pipeline_error(recipe, text, locks[item]->location, "lock",
+                           "cannot make the vendor directory");
+            goto failure;
+        }
+        for (entry = 0; entry < state->lists[item].count; ++entry) {
+            const CbsSource *source = &state->set.items[filled++];
+            error[0] = '\0';
+            if (!cbs_lock_unpack_crate(&state->lists[item].entries[entry],
+                                       source->verified_path, into, scratch,
+                                       error, sizeof(error), recipe, text,
+                                       locks[item]->location)) {
+                pipeline_error(recipe, text, locks[item]->location, "lock",
+                               error);
+                goto failure;
+            }
+        }
+        if (!cbs_lock_write_config(into, error, sizeof(error))) {
+            pipeline_error(recipe, text, locks[item]->location, "lock", error);
+            goto failure;
+        }
+    }
+    free(locks);
+    return 1;
+failure:
+    free(locks);
+    return 0;
+}
+
 /* Append provenance facts to the canonical manifest before it is packaged. */
 static int append_provenance(const char *manifest, const char *recipe,
                              const char *recipe_text, const CbsSourceSet *sources,
+                             const CbsSourceSet *lock_sources,
                              const CbsNode *document,
                              const CbsExecutionContext *context,
                              const char *finalize_path,
@@ -720,6 +875,13 @@ static int append_provenance(const char *manifest, const char *recipe,
         if (source->url_count == 0 ||
             !cbs_manifest_line(file, "source %s %s %s", source->name,
                                source->urls[0], source->sha256))
+            goto failure;
+    }
+    /* ADR-0041: every crate a lock resolved, beside the declared sources. */
+    for (index = 0; index < lock_sources->count; ++index) {
+        const CbsSource *source = &lock_sources->items[index];
+        if (!cbs_manifest_line(file, "lock-source %s %s sha256:%s",
+                               source->name, source->urls[0], source->sha256))
             goto failure;
     }
     return fclose(file) == 0;
@@ -1595,6 +1757,7 @@ static int run_build_pipeline(
     CbsTokenList tokens = {0};
     CbsNode *document;
     CbsSourceSet sources = {0};
+    LockState lock_state = {{0}, NULL, 0};
     CbsBuildPlan plan;
     CbsPackageIdentity identity;
     CbsExecutionContext context;
@@ -1730,6 +1893,11 @@ static int run_build_pipeline(
         ok = cbs_prepare_sources_with_events(
             &sources, cache, src, fetch_service, recipe, text,
             document->location, &context);
+    /* ADR-0041: what the declared locks pin, read from the verified sources. */
+    if (ok && !lock_state_prepare(&lock_state, document, &sources, cache,
+                                  workspace, build, from_phase != NULL,
+                                  fetch_service, recipe, text, &context))
+        ok = 0;
     /* Recorded once the tree is extracted, so a run that failed before that
      * leaves the record of the run that made the tree. */
     if (ok && from_phase == NULL &&
@@ -1926,7 +2094,7 @@ static int run_build_pipeline(
                 continue; /* main with nothing left over: not emitted */
             errno = 0;
             if (!append_provenance(out->manifest_path, recipe, text, &sources,
-                                   document, &context,
+                                   &lock_state.set, document, &context,
                                    finalize == NULL ? NULL : finalize_identity,
                                    prune_policy, fingerprint,
                                    fingerprint_available, material_reason,
@@ -2013,6 +2181,7 @@ static int run_build_pipeline(
     free(package_identity);
     cbs_manifest_entries_destroy(entries, entry_count);
     cbs_source_set_destroy(&sources);
+    lock_state_destroy(&lock_state);
     if (document)
         cbs_node_destroy(document);
     free(verbatim_skip);

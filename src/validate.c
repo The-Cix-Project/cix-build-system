@@ -909,6 +909,7 @@ static int package_item_rank(CbsNodeKind kind, const char *name) {
     case CBS_NODE_ARCHITECTURE:
         return 5;
     case CBS_NODE_SOURCES:
+    case CBS_NODE_LOCK:
         return 4;
     case CBS_NODE_REQUIRES:
         return 6;
@@ -1410,6 +1411,8 @@ static void validate_package(Validator *validator) {
                 item->kind != CBS_NODE_CAPABILITY &&
                 item->kind != CBS_NODE_PRIVILEGED &&
                 item->kind != CBS_NODE_VERBATIM &&
+                /* Locks are repeatable (ADR-0041); `into` must be unique. */
+                item->kind != CBS_NODE_LOCK &&
                 /* Outputs are repeatable by design (ADR-0038); a repeated
                  * *name* is caught where output names are checked. */
                 item->kind != CBS_NODE_OUTPUT &&
@@ -1585,6 +1588,64 @@ static void validate_package(Validator *validator) {
                     strcmp(other->value, item->value) == 0)
                     validation_error(validator, item, "CPDL-E3002",
                                      "duplicate verbatim file path");
+            }
+            break;
+        }
+        case CBS_NODE_LOCK: {
+            /* ADR-0041.  Everything decidable without the archive: the kind,
+             * one each of the three properties, that the source is declared,
+             * and that both paths stay where they are put.  `into` is unique
+             * because it is where the vendored tree lands. */
+            size_t earlier, child, count;
+            const char *names[] = {"source", "file", "into"};
+            const char *source_name = cbs_lock_property(item, "source");
+            char member[4096];
+            int found = 0;
+            if (item->value == NULL || strcmp(item->value, "cargo") != 0)
+                validation_error(validator, item, "CPDL-E3006",
+                                 "unsupported lock kind");
+            for (count = 0; count < 3; ++count) {
+                size_t seen = 0;
+                for (child = 0; child < item->child_count; ++child)
+                    if (strcmp(item->children[child]->name, names[count]) == 0)
+                        ++seen;
+                if (seen == 0)
+                    validation_error(validator, item, "CPDL-E3001",
+                                     "lock must declare source, file and into");
+                else if (seen > 1)
+                    validation_error(validator, item, "CPDL-E3002",
+                                     "duplicate lock property");
+            }
+            for (earlier = 0; earlier < package->child_count; ++earlier) {
+                const CbsNode *sources = package->children[earlier];
+                if (sources->kind != CBS_NODE_SOURCES)
+                    continue;
+                for (child = 0; child < sources->child_count; ++child)
+                    if (source_name != NULL && sources->children[child]->value != NULL &&
+                        strcmp(sources->children[child]->value, source_name) == 0)
+                        found = 1;
+            }
+            if (source_name != NULL && !found)
+                validation_error(validator, item, "CPDL-E3005",
+                                 "lock names a source that is not declared");
+            if (cbs_lock_property(item, "file") != NULL &&
+                !cbs_lock_member(item, "x", "1", member, sizeof(member)))
+                validation_error(validator, item, "CPDL-E3004",
+                                 "lock file must be one relative path in the "
+                                 "archive, naming at most ${name} and ${version}");
+            if (cbs_lock_property(item, "into") != NULL &&
+                cbs_lock_into_relative(item) == NULL)
+                validation_error(validator, item, "CPDL-E3004",
+                                 "lock into must be one plain path beneath "
+                                 "${build}");
+            for (earlier = 0; earlier < index; ++earlier) {
+                const CbsNode *other = package->children[earlier];
+                const char *mine = cbs_lock_into_relative(item);
+                const char *theirs = cbs_lock_into_relative(other);
+                if (other->kind == CBS_NODE_LOCK && mine != NULL &&
+                    theirs != NULL && strcmp(mine, theirs) == 0)
+                    validation_error(validator, item, "CPDL-E3002",
+                                     "two locks vendor into one directory");
             }
             break;
         }

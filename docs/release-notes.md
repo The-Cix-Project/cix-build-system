@@ -1,10 +1,10 @@
-# CBS v0.1.106 – v0.1.139, and the licence change
+# CBS v0.1.106 – v0.1.140, and the licence change
 
 For Cix maintainers, recipe authors, and anyone embedding CBS. It covers the
-licence decision of 2026-10-23 and the thirty-four releases of 2026-10-09 to
-2026-12-23, which closed forty-six tracker issues.
+licence decision of 2026-10-23 and the thirty-five releases of 2026-10-09 to
+2026-12-26, which closed forty-seven tracker issues.
 
-Read the twelve **Act on this** items if you read nothing else. Items 3 to 12 are
+Read the thirteen **Act on this** items if you read nothing else. Items 3 to 13 are
 the ones that change what cixd sees from a build it already runs today.
 
 ## Licence and marks
@@ -431,6 +431,54 @@ that runs `build` must both be on this release first. No corpus definition decla
 `line` or `http-index` yet (3420 definitions at `origin/main` `ab83ea62`, 609 with an
 `upstream` block, all validating), so nothing changes until one does.
 
+### 13. A recipe can name a project's own lockfile: `lock "cargo"` and `cbs lock` (#334)
+
+A Rust recipe declares every crate of the project's `Cargo.lock`: four lines each
+(url, checksum, unpack directory, `.cargo-checksum.json`), 654 crates and 5,359
+lines for vaultwarden. The copy is wrong at the next release, so the package cannot
+follow its upstream; `cbs revise` can change the main source and nothing derives the
+rest. CBS is now the one reader of the lock (ADR-0041; Cix ADR-0430, stage 1,
+accepted by the owner on 2026-12-23).
+
+```cbs
+lock "cargo" {
+    source "vaultwarden"
+    file "vaultwarden-${version}/Cargo.lock"
+    into "${build}/vendor"
+}
+```
+
+- **`cbs explain --json`** has a top-level `locks` array (`kind`, `source`, `file`,
+  `into` relative to the workspace), `[]` when none, so cixd knows before any fetch
+  that a second list follows. `explain` still reads no archive.
+- **`cbs lock RECIPE --source NAME=ARCHIVE …`** reads the lock out of the verified
+  archive, by content and not by its name, and prints `cbs.lock/v1`: per lock its
+  entries, each with `name` (`NAME-VERSION`), `urls` (https only), `checksum` as
+  `{kind, value}` (`sha256` only) and `place`, sorted by name. A refusal exits 3
+  with the dependency first on stderr (`CBS-E1027`) and prints nothing.
+- **The build runs the same reader.** Each crate is taken by checksum from `--cache`
+  as a declared source is, so the build needs no network of its own; CBS unpacks it
+  to `into/NAME-VERSION` (refusing a crate whose one top directory is not exactly
+  that, or that writes outside it), writes its `.cargo-checksum.json`, and writes
+  `INTO.config.toml`, a source replacement with `[net] offline = true`, which the
+  recipe passes with `cargo build --locked --config`. The manifest has one
+  `lock-source NAME URL sha256:VALUE` line per resolved crate.
+- **Stage 1 is crates.io with a checksum.** Refused by name, dependency first: a
+  `git+` source (with its url), another registry, a missing or malformed checksum, a
+  name or version outside cargo's character set, one name and version pinned twice,
+  a lock over 16 MiB or pinning more than 8192 crates. The project's own packages,
+  which have no source, are skipped. Git dependencies are a later stage; an entry's
+  `origin` is where they will come in.
+
+Measured on the real vaultwarden 1.37.5 archive: 654 entries, every checksum one the
+existing hand-copied recipe declares, in 0.05 s. A small project with one real crate
+was built by `cargo build --locked --offline` against the tree CBS laid out.
+
+**Act on this.** cixd reads `locks` and runs `cbs lock` itself (the Cix maintainer's
+branch `adr-0430` is written against this shape); the engine that runs `explain` at
+publish and the engine that runs `build` must both be on this release. Nothing
+changes for a recipe that declares no `lock`.
+
 ## New capability: several packages from one recipe
 
 A split package — `cixctl` carved out of `cix`, or a `-dev` set — used to need
@@ -848,16 +896,17 @@ implementation accepts.
 
 ## Verification
 
-`make -j1 test` is the gate: 59 test groups, run by hand, offline. Every release
+`make -j1 test` is the gate: 60 test groups, run by hand, offline. Every release
 above passed it before the commit, after the commit, and again from the tagged
-checkout. The parser and validation suite is 95 cases, and they also pass under
-TCC bounds instrumentation (`tcc -b`), re-run at v0.1.139.
+checkout. The parser and validation suite is 104 cases, and they also pass under
+TCC bounds instrumentation (`tcc -b`), re-run at v0.1.140, together with
+`tests/lock-test.sh` and `tests/package-items-test.sh`.
 
 The broader check is the recipe corpus, which is not in this repository:
-**3420 CPDL definitions across 319 distinct packages, all validating** against
-v0.1.139 at `origin/main` `ab83ea62` on 2026-12-23, up from 1010 and 181 on
-2026-10-09 with no shell recipes remaining. 609 of them declare an `upstream`
-block, none yet a `line`. The figure moved six times in one
+**3652 CPDL definitions across 320 distinct packages, all validating** against
+v0.1.140 at `origin/main` `9936831c` on 2026-12-26, up from 1010 and 181 on
+2026-10-09 with no shell recipes remaining. None declares a `lock`. 609 of them
+declared an `upstream` block when last counted at v0.1.139, none yet a `line`. The figure moved six times in one
 day on 2026-10-31 and has not stopped, which is why no living document carries
 it and it is quoted only here, in a dated record. Two of the facts the design
 leans on were re-counted at v0.1.131 and are unchanged at v0.1.132: still no definition declares `tools`, and

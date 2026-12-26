@@ -61,7 +61,7 @@ different project, not a CBS source cache.
 
 ```sh
 make                 # version-check + ./cbs + libcbs.a     (TCC only)
-make -j1 test        # the full gate: 59 test groups, offline-clean
+make -j1 test        # the full gate: 60 test groups, offline-clean
 make clean
 make install PREFIX=/usr/local   # cbs, libcbs.a, cbs/cbs.h, cbs.pc
 ```
@@ -126,6 +126,7 @@ versioned boundary (`CBS_API_VERSION`, `CBS_ABI_VERSION`,
 | `plan.c` | AST → ordered `CbsBuildPlan`, `cbs_build_metadata`, phase events. |
 | `runtime.c` | `cbs_execute_block` — the **single** block executor; jobs ceiling and the CPU-budget detection behind `${jobs}` (#320); stage-path policy. |
 | `exec.c` | `run`: direct `execve`, argv/env construction, timeouts, limits, command-path resolution, forbidden-executable policy. Also closes every descriptor above stderr in the child (`close_inherited_descriptors`) — don't drop it, see #301. |
+| `lock.c` | `Cargo.lock` reader (ADR-0041): the crates.io crates a lock pins, their unpack and the offline cargo configuration. `cbs lock` and the build both call it. |
 | `fs.c` | the confined filesystem vocabulary, source edits/assertions, globs, `materialize`, `patch`, `links`. Largest engine file (2.3k lines). |
 | `archive.c` | safe libarchive extraction (hostile entries, links, pax, modes). |
 | `source.c` | named sources, mirrors, SHA-256 verify, cache-first prepare, digests. |
@@ -330,7 +331,7 @@ is part of the contract:
   `E4001` corruption, `E4002` destination preparation, `E4003` destination
   exists, `E4004` missing destination parent.
 - `CBS-` is a failure of the *command itself* — usage, a rejected policy file,
-  an unreadable input — `E1001`–`E1026`, plus `E0000` (the emitter's fallback)
+  an unreadable input — `E1001`–`E1027`, plus `E0000` (the emitter's fallback)
   and `E4000` (a runtime failure relayed in machine-readable mode). The table is
   in `docs/user-manual.md` §8.1.
 
@@ -389,7 +390,7 @@ failed on the first Cix host (#325). Before a release, also run
    `docs/integration-contract.md` + `docs/library.md` (embedders),
    `docs/guides/ci-and-release.md` (maintainers).
 6. `docs/adr/README.md` and `docs/reviews/README.md` — complete generated
-   indexes of all 41 decisions and all 183 validation records. The records are
+   indexes of all 41 decisions and all 184 validation records. The records are
    **historical**: they over-claim scope and describe past state, and absence of
    a record does not mean a ticket is open. Regenerate an index from the
    filesystem rather than hand-editing it when adding to either directory.

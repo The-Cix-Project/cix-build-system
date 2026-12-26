@@ -20,6 +20,7 @@ SOURCES := \
 	src/fs.c \
 	src/identity.c \
 	src/lexer.c \
+	src/lock.c \
 	src/main.c \
 	src/manifest.c \
 	src/kconfig.c \
@@ -110,6 +111,7 @@ test: $(TARGET) upstream-test recipe-test
 	./tests/limit-option-test.sh ./$(TARGET)
 	./tests/resume-test.sh ./$(TARGET)
 	./tests/upstream-line-test.sh ./$(TARGET)
+	./tests/lock-test.sh ./$(TARGET)
 	./tests/verbatim-test.sh ./$(TARGET)
 	./tests/doctor-test.sh ./$(TARGET)
 	./tests/install-contract-test.sh
@@ -170,12 +172,12 @@ test: $(TARGET) upstream-test recipe-test
 		src/ast.o src/diag.o src/exec.o src/fs.o src/observe.o src/lexer.o src/parser.o src/validate.o -larchive -o tests/manifest-test
 	./tests/manifest-test
 	rm -f tests/manifest-test
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/package-test.c src/package.o src/prune.o src/cixpkg.o src/source.o src/manifest.o src/archive.o \
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/package-test.c src/package.o src/lock.o src/prune.o src/cixpkg.o src/source.o src/manifest.o src/archive.o \
 		src/ast.o src/diag.o src/exec.o src/fs.o src/observe.o src/lexer.o src/parser.o src/validate.o src/plan.o src/workspace.o src/identity.o src/runtime.o \
 		-larchive -lzstd -o tests/package-test
 	./tests/package-test
 	rm -f tests/package-test
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/repro-test.c src/package.o src/prune.o src/cixpkg.o src/source.o src/manifest.o src/archive.o \
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/repro-test.c src/package.o src/lock.o src/prune.o src/cixpkg.o src/source.o src/manifest.o src/archive.o \
 		src/ast.o src/diag.o src/exec.o src/fs.o src/observe.o src/lexer.o src/parser.o src/validate.o src/plan.o src/workspace.o src/identity.o src/runtime.o \
 		-larchive -lzstd -o tests/repro-test
 	./tests/repro-test
@@ -208,7 +210,7 @@ test: $(TARGET) upstream-test recipe-test
 		$(filter-out src/main.o,$(OBJECTS)) -larchive -lzstd -ldl -o tests/cixpkg-limit-test
 	./tests/cixpkg-limit-test
 	rm -f tests/cixpkg-limit-test
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/policy-test.c src/package.o src/prune.o src/cixpkg.o src/source.o src/manifest.o \
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/policy-test.c src/package.o src/lock.o src/prune.o src/cixpkg.o src/source.o src/manifest.o \
 		src/archive.o src/ast.o src/diag.o src/exec.o src/fs.o src/observe.o src/lexer.o src/parser.o src/validate.o \
 		src/plan.o src/workspace.o src/identity.o src/runtime.o -larchive -lzstd -o tests/policy-test
 	./tests/policy-test

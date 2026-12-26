@@ -3,12 +3,12 @@
 - Status: Accepted
 - Date: 2026-08-28
 
-## Current implementation note (v0.1.139)
+## Current implementation note (v0.1.140)
 
 This historical command-surface proposal is not the current CLI contract.
 `cbs --help` currently exposes `check`/`validate`, `explain`, `build`,
 `package`, `fingerprint`, `doctor`, `inspect`, `verify`, `extract`, `list`,
-`diff` and `revise`, plus `--version`, `--help` and `--capabilities`. It does
+`diff`, `lock` and `revise`, plus `--version`, `--help` and `--capabilities`. It does
 **not** expose `install`: artifact installation and image transactions remain
 cixd responsibilities. An earlier version of this note said `package` was not
 exposed either; that was wrong — `cbs package ROOT --name … --output FILE`
@@ -43,6 +43,11 @@ change to the decision above:
   unset keeps the 8192 MiB default (#324). It is `build` only and not in the build
   key, like `--jobs`. A value that is not a non-negative integer is `CBS-E1026`,
   exit 2.
+- `lock RECIPE --source NAME=ARCHIVE [--source …] [--json]` reads the lockfiles
+  the recipe declares with `lock` out of verified archives and prints what they
+  pin as `cbs.lock/v1` JSON (ADR-0041, #334). It writes nothing and fetches
+  nothing; a refused lock is `CBS-E1027`, exit 3, with the dependency named first
+  and nothing on stdout; a missing or unknown `--source` is `CBS-E1001`, exit 2.
 - `build --from-phase PHASE` continues a failed build in its own workspace
   (#329): sources are verified but not extracted again, phases before PHASE do
   not run, and `check` still follows `install`. A phase the recipe does not

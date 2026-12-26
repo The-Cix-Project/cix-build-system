@@ -803,6 +803,8 @@ static void usage(FILE *stream) {
         "      [--library-path DIRS] [--tool-identity NAME@VERSION=MANIFEST_SHA256 ...]\n"
         "      [--finalize-command CMD] [--prune-policy FILE]\n"
         "      [--firmware-root DIR]            Compute the build action fingerprint\n"
+        "  cbs lock RECIPE.cbs --source NAME=ARCHIVE ... [--json]\n"
+        "      Read the lockfiles the recipe declares from verified archives\n"
         "  cbs list ARTIFACT.cixpkg [--json]    List verified manifest entries\n"
         "  cbs diff LEFT.cixpkg RIGHT.cixpkg [--json] Compare manifests\n"
         "  cbs --capabilities                    Show integration capabilities\n"
@@ -1632,6 +1634,36 @@ static int explain_file(const char *path, int json) {
                 print_json_string(paths[shown]);
             }
             free(paths);
+        }
+        /* ADR-0041: the lockfiles a declared source holds, so a composer knows
+         * before any fetch that a second list follows.  `explain` reads no
+         * archive.  Always an array, empty when none; `into` is workspace-
+         * relative, as the staged paths above are. */
+        fputs("],\"locks\":[", stdout);
+        {
+            size_t item, shown = 0;
+            for (item = 0; item < package->child_count; ++item) {
+                const CbsNode *lock = package->children[item];
+                const char *into;
+                char relative[4200];
+                if (lock->kind != CBS_NODE_LOCK)
+                    continue;
+                into = cbs_lock_into_relative(lock);
+                if (into == NULL)
+                    continue;
+                snprintf(relative, sizeof(relative), "build/%s", into);
+                if (shown++ > 0)
+                    putchar(',');
+                fputs("{\"kind\":", stdout);
+                print_json_string(lock->value);
+                fputs(",\"source\":", stdout);
+                print_json_string(cbs_lock_property(lock, "source"));
+                fputs(",\"file\":", stdout);
+                print_json_string(cbs_lock_property(lock, "file"));
+                fputs(",\"into\":", stdout);
+                print_json_string(relative);
+                putchar('}');
+            }
         }
         /* ADR-0038: always an array, main first, so a consumer reads one
          * shape whether or not the recipe declares an output. */
@@ -2860,7 +2892,7 @@ static int parse_entry_filters(int argc, char **argv, int start,
 static void print_capabilities(void) {
     fputs("{\"schema\":\"cbs.capabilities/v1\",\"version\":", stdout);
     print_json_string(cbs_version());
-    printf(",\"api_version\":%u,\"abi_version\":%u,\"cpdl_version\":%u,\"cpdl_contract\":\"%s\",\"cixpkg_version\":%u,\"execution_context_size\":%zu,\"integration\":[\"child-process\",\"static-library\"],\"commands\":[\"build\",\"doctor\",\"explain\",\"fingerprint\",\"list\",\"diff\",\"package\",\"revise\",\"verify\"]}\n",
+    printf(",\"api_version\":%u,\"abi_version\":%u,\"cpdl_version\":%u,\"cpdl_contract\":\"%s\",\"cixpkg_version\":%u,\"execution_context_size\":%zu,\"integration\":[\"child-process\",\"static-library\"],\"commands\":[\"build\",\"doctor\",\"explain\",\"fingerprint\",\"list\",\"lock\",\"diff\",\"package\",\"revise\",\"verify\"]}\n",
            cbs_api_version(), cbs_abi_version(), CBS_CPDL_VERSION,
            CBS_CPDL_CONTRACT, CBS_CIXPKG_VERSION, cbs_execution_context_size());
 }
@@ -2910,6 +2942,173 @@ static int inspect_file(const char *path, const char *artifact) {
 }
 
 /* Dispatch the command-line request selected by the user. */
+/* `cbs lock RECIPE --source NAME=ARCHIVE ...` (ADR-0041): read the lockfiles a
+ * recipe declares out of the already verified archives and answer with the
+ * crates they pin as one JSON document.  The build runs the same reader, so
+ * what a composer fetches is what the build will ask for.  Nothing is printed
+ * unless every lock is accepted. */
+static int lock_command(int argc, char **argv) {
+    const char *names[64], *archives[64];
+    size_t source_count = 0, index, lock_count = 0, lock_index = 0, entry;
+    char *source;
+    size_t length;
+    CbsTokenList tokens = {0};
+    CbsNode *document, *package;
+    CbsLockList *lists;
+    const CbsNode **locks;
+    const char *version = NULL, *scratch;
+    int status = 0;
+
+    for (index = 3; index < (size_t)argc; ++index) {
+        const char *equals;
+        if (strcmp(argv[index], "--json") == 0 ||
+            is_diagnostic_option(argv[index]))
+            continue;
+        if (strcmp(argv[index], "--source") == 0 && index + 1 < (size_t)argc &&
+            (equals = strchr(argv[index + 1], '=')) != NULL && equals != argv[index + 1] &&
+            equals[1] != '\0' && source_count < 64) {
+            size_t other;
+            names[source_count] = cbs_duplicate(argv[index + 1]);
+            ((char *)names[source_count])[equals - argv[index + 1]] = '\0';
+            archives[source_count] = equals + 1;
+            for (other = 0; other < source_count; ++other)
+                if (strcmp(names[other], names[source_count]) == 0) {
+                    cli_errorf("lock", "CBS-E1001", "cli", 2,
+                               "--source `%s` given twice", names[other]);
+                    return 2;
+                }
+            ++source_count;
+            ++index;
+            continue;
+        }
+        cli_errorf("lock", "CBS-E1001", "cli", 2,
+                   "unknown option `%s`, or --source without NAME=ARCHIVE",
+                   argv[index]);
+        return 2;
+    }
+    source = read_file(argv[2], &length);
+    if (source == NULL)
+        return 3;
+    if (!cbs_lex(argv[2], source, length, &tokens))
+        return 3;
+    document = cbs_parse(argv[2], source, length, &tokens);
+    if (document == NULL || !cbs_validate(document, argv[2], source))
+        return 3;
+    package = document->children[0];
+    for (index = 0; index < package->child_count; ++index) {
+        if (package->children[index]->kind == CBS_NODE_LOCK)
+            ++lock_count;
+        else if (package->children[index]->kind == CBS_NODE_VERSION)
+            version = package->children[index]->value;
+    }
+    for (index = 0; index < source_count; ++index) {
+        size_t child, found = 0;
+        for (child = 0; child < package->child_count; ++child) {
+            const CbsNode *sources = package->children[child];
+            size_t each;
+            if (sources->kind != CBS_NODE_SOURCES)
+                continue;
+            for (each = 0; each < sources->child_count; ++each)
+                if (sources->children[each]->value != NULL &&
+                    strcmp(sources->children[each]->value, names[index]) == 0)
+                    found = 1;
+        }
+        if (!found) {
+            cli_errorf("lock", "CBS-E1001", "cli", 2,
+                       "--source names `%s`, which the recipe does not declare",
+                       names[index]);
+            return 2;
+        }
+    }
+    lists = cbs_allocate((lock_count + 1) * sizeof(*lists));
+    locks = cbs_allocate((lock_count + 1) * sizeof(*locks));
+    scratch = getenv("TMPDIR") != NULL && getenv("TMPDIR")[0] != '\0'
+                  ? getenv("TMPDIR")
+                  : "/tmp";
+    for (index = 0; index < package->child_count && status == 0; ++index) {
+        const CbsNode *lock = package->children[index];
+        const char *archive = NULL, *wanted;
+        char member[4096], error[1024];
+        size_t each;
+        if (lock->kind != CBS_NODE_LOCK)
+            continue;
+        wanted = cbs_lock_property(lock, "source");
+        for (each = 0; each < source_count; ++each)
+            if (strcmp(names[each], wanted) == 0)
+                archive = archives[each];
+        if (archive == NULL) {
+            cli_errorf("lock", "CBS-E1001", "cli", 2,
+                       "the recipe locks source `%s`; pass --source %s=ARCHIVE",
+                       wanted, wanted);
+            status = 2;
+            break;
+        }
+        if (version == NULL ||
+            !cbs_lock_member(lock, package->value, version, member,
+                             sizeof(member))) {
+            cli_errorf("lock", "CBS-E1027", "cli", 3,
+                       "the lock file path for source `%s` is not usable", wanted);
+            status = 3;
+            break;
+        }
+        error[0] = '\0';
+        if (!cbs_lock_read_archive(archive, member, scratch, &lists[lock_index],
+                                   error, sizeof(error), argv[2], source,
+                                   lock->location)) {
+            cli_errorf("lock", "CBS-E1027", "cli", 3, "%s",
+                       error[0] != '\0' ? error : "the lock was refused");
+            status = 3;
+            break;
+        }
+        locks[lock_index++] = lock;
+    }
+    if (status == 0) {
+        fputs("{\"schema\":\"cbs.lock/v1\",\"locks\":[", stdout);
+        for (index = 0; index < lock_index; ++index) {
+            const char *into = cbs_lock_into_relative(locks[index]);
+            if (index > 0)
+                putchar(',');
+            fputs("{\"kind\":", stdout);
+            print_json_string(locks[index]->value);
+            fputs(",\"source\":", stdout);
+            print_json_string(cbs_lock_property(locks[index], "source"));
+            fputs(",\"file\":", stdout);
+            print_json_string(cbs_lock_property(locks[index], "file"));
+            fputs(",\"into\":\"build/", stdout);
+            fputs(into, stdout);
+            fputs("\",\"entries\":[", stdout);
+            for (entry = 0; entry < lists[index].count; ++entry) {
+                const CbsLockEntry *crate = &lists[index].entries[entry];
+                if (entry > 0)
+                    putchar(',');
+                fputs("{\"name\":", stdout);
+                print_json_string(crate->name);
+                fputs(",\"origin\":\"registry\",\"urls\":[", stdout);
+                print_json_string(crate->urls[0]);
+                putchar(',');
+                print_json_string(crate->urls[1]);
+                fputs("],\"checksum\":{\"kind\":\"sha256\",\"value\":", stdout);
+                print_json_string(crate->checksum);
+                fputs("},\"place\":", stdout);
+                print_json_string(crate->name);
+                putchar('}');
+            }
+            fputs("]}", stdout);
+        }
+        fputs("]}\n", stdout);
+    }
+    for (index = 0; index < lock_index; ++index)
+        cbs_lock_list_destroy(&lists[index]);
+    for (index = 0; index < source_count; ++index)
+        free((char *)names[index]);
+    free(lists);
+    free(locks);
+    cbs_node_destroy(document);
+    cbs_token_list_destroy(&tokens);
+    free(source);
+    return status;
+}
+
 int main(int argc, char **argv) {
     int argument_index;
     for (argument_index = 1; argument_index < argc; ++argument_index)
@@ -2942,6 +3141,8 @@ int main(int argc, char **argv) {
             return 2;
         return fingerprint_file(&options);
     }
+    if (argc >= 3 && strcmp(argv[1], "lock") == 0)
+        return lock_command(argc, argv);
     if (argc >= 3 && strcmp(argv[1], "list") == 0) {
         int json = 0;
         const char *prefix;

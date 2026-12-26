@@ -90,29 +90,29 @@ operation options, and assertion property names, because all of them are
 reserved in the positions this grammar gives them:
 
 ```text
-abi            copy           install        package        stdout
-after          count          into           parents        strip
-alias          directory      jobs           patch          symlink
-allow_failure  each           key            prepare        tag
-any            env            leaf           privileged     target
-architecture   exactly        library        reason         test
-args           executable     license        release        timeout
-as             exists         line           remove         to
-at             exit           line_start     replace        tool
-before         expect         links          replaces       toolchain
-bootstrap      extra          main           require        tools
-build          extract        materialize    requires       tree
-build_image    file           member         resources      truncate
-capability     files          memory         run            until
-case           for            metadata       runtime        upstream
-cd             forbids        mkdir          same_as        url
-check          format         mode           sha256         verbatim
-checksums      from           move           signature      verify
-chmod          glob           needs          signed-tag     version
-compiler       headers        nonempty       source         whitespace
-config         in             on_fail        sources        write
-configure      input          origin         stage
-contains       insert         output         stderr
+abi            copy           install        output         stderr
+after          count          into           package        stdout
+alias          directory      jobs           parents        strip
+allow_failure  each           key            patch          symlink
+any            env            leaf           prepare        tag
+architecture   exactly        library        privileged     target
+args           executable     license        reason         test
+as             exists         line           release        timeout
+at             exit           line_start     remove         to
+before         expect         links          replace        tool
+bootstrap      extra          lock           replaces       toolchain
+build          extract        main           require        tools
+build_image    file           materialize    requires       tree
+capability     files          member         resources      truncate
+case           for            memory         run            until
+cd             forbids        metadata       runtime        upstream
+check          format         mkdir          same_as        url
+checksums      from           mode           sha256         verbatim
+chmod          glob           move           signature      verify
+compiler       headers        needs          signed-tag     version
+config         in             nonempty       source         whitespace
+configure      input          on_fail        sources        write
+contains       insert         origin         stage
 ```
 
 Keywords reserved for later versions are not silently accepted. An unknown
@@ -258,6 +258,7 @@ package-item = version-declaration
              | metadata-declaration
              | privileged-declaration
              | verbatim-declaration
+             | lock-declaration
              | output-declaration
              | prepare-phase
              | configure-phase
@@ -280,6 +281,8 @@ resource-item            = "memory", string ;
 privileged-declaration   = "privileged", "file", path-value,
                            "mode", mode ;
 verbatim-declaration     = "verbatim", "file", path-value ;
+lock-declaration         = "lock", string, "{", "source", string, "file", string,
+                           "into", string, "}" ;
 upstream-declaration     = "upstream", string, [ "{", { upstream-item }, "}" ] ;
 upstream-item            = "tag", string
                          | "source", string
@@ -424,7 +427,8 @@ plus `.cixpkg`. Artifact metadata and its digest input contain the same
 canonical text rather than independently reconstructing identity fields.
 
 Each package-level declaration may appear at most once, except that
-`capability`, `privileged-declaration` and `verbatim-declaration` may be repeated.
+`capability`, `privileged-declaration`, `verbatim-declaration` and `lock-declaration`
+may be repeated.
 Package items must appear in the canonical order shown by `package-item`:
 identity, upstream, sources, requirements, replacements, execution metadata
 (including privileged-file allowances and verbatim files), then the five phases.
@@ -814,6 +818,49 @@ command is still run as `CMD STAGED_ROOT` with no other argument, and the manife
 does not carry the declaration, since the per-file digest already fixes the bytes.
 A declaration is part of the recipe and so changes the build fingerprint. An engine
 that does not know the keyword refuses a recipe that uses it. See ADR-0040.
+
+A package may declare that a source holds the project's own lockfile, so the
+recipe names what the project pins instead of copying it (ADR-0041, #334):
+
+```cbs
+lock "cargo" {
+    source "vaultwarden"
+    file "vaultwarden-${version}/Cargo.lock"
+    into "${build}/vendor"
+}
+```
+
+`source` names a declared source, `file` is one relative path inside its archive
+(`${name}` and `${version}` are the only variables it may use, so the path follows
+a `revise` of the version), and `into` is one plain path beginning `${build}/`
+where the vendored tree is laid out. The kind is `cargo`; any other is refused
+(`CPDL-E3006`). Each of the three properties is given once (`CPDL-E3001`,
+`CPDL-E3002`), the source must be declared (`CPDL-E3005`), a path that is absolute,
+holds `..` or uses another variable is refused (`CPDL-E3004`), and two locks may
+not share an `into` (`CPDL-E3002`); one source may hold two locks, with different
+files. A lock is validated without its archive. `cbs explain --json` reports each
+as an entry of the top-level `locks` array (`kind`, `source`, `file`, and `into`
+relative to the workspace), an empty array when there are none, so an embedder
+knows before any fetch that a second list follows.
+
+`cbs lock RECIPE --source NAME=ARCHIVE` reads each declared lockfile out of its
+verified archive, by content and never by file name, and answers with
+`{"schema":"cbs.lock/v1","locks":[...]}`: per lock its `kind`, `source`, `file`,
+`into` and `entries`, each entry having `name` (`NAME-VERSION`, the unpack
+directory, unique), `origin` (`registry`), `urls` (https only; the first is the one
+recorded), `checksum` as `{kind, value}` (`sha256` only), and `place` (relative to
+`into`), sorted by name. The build runs the same reader and takes each crate by its
+checksum from the cache, as a declared source is taken, with no network of its
+own: it unpacks each to `into/NAME-VERSION`, refusing an archive whose single top
+directory is not exactly that name, writes `.cargo-checksum.json` for it, and
+writes `INTO.config.toml`, a cargo source replacement that sets `[net] offline =
+true`, for the recipe to pass with `--config`. The manifest records one
+`lock-source NAME URL sha256:VALUE` line per resolved crate. Stage 1 reads crates.io
+only. It refuses, naming the dependency first: a `git+` source (with its url),
+another registry, a missing or malformed checksum, a name or version outside
+cargo's character set, a name and version pinned twice, a lock over 16 MiB or
+pinning more than 8192 crates. A package with no source (the project's own) is
+skipped. See ADR-0041.
 
 Paths are interpreted by CBS, never by a shell. A glob selector is evaluated by
 CBS using the CPDL glob rules in section 4.7. A non-glob selector always denotes

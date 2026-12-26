@@ -127,6 +127,10 @@ typedef enum {
     /* A staged file that must reach the artifact byte for byte (ADR-0040): the
      * value is the `${dest}/…` path as written. */
     CBS_NODE_VERBATIM,
+    /* A project lockfile one declared source holds (ADR-0041): the value is
+     * the lock kind, and the children are the `source`, `file` and `into`
+     * properties. */
+    CBS_NODE_LOCK,
     /* One additional package emitted from this build (ADR-0038).  Its name is
      * the output's package name; its children are the file selectors and its
      * own requires, license and replaces. */
@@ -355,6 +359,17 @@ int cbs_validate_stage_path(const char *path, const CbsStagePolicy *policy);
  * validator, the build and `explain` all take the path from here, so they cannot
  * disagree about which file is declared. */
 const char *cbs_verbatim_relative_path(const CbsNode *item);
+/* The value of a `lock` declaration's property (`source`, `file` or `into`), or
+ * NULL when it is absent (ADR-0041). */
+const char *cbs_lock_property(const CbsNode *lock, const char *name);
+/* The vendored tree's path beneath `${build}` that a lock's `into` names, or NULL
+ * when it is not one plain relative path there.  The validator, the build and
+ * `explain` all take it from here. */
+const char *cbs_lock_into_relative(const CbsNode *lock);
+/* The archive member a lock's `file` names, with `${name}` and `${version}`
+ * substituted, or 0 when it is not one relative path that stays in the archive. */
+int cbs_lock_member(const CbsNode *lock, const char *name, const char *version,
+                    char *output, size_t size);
 typedef struct {
     /* Canonical path relative to the staged package root. */
     const char *path;
@@ -674,6 +689,39 @@ char *cbs_identity_digest_metadata(const CbsPackageIdentity *identity,
 /* Copy identity fields into an execution context. */
 void cbs_identity_apply_execution_context(const CbsPackageIdentity *identity,
                                           CbsExecutionContext *context);
+/* One crate a lockfile pins (ADR-0041).  `name` is NAME-VERSION, which is also
+ * the directory it unpacks to, so it is the entry's stable and unique name. */
+typedef struct {
+    char *name;
+    char *crate;
+    char *version;
+    /* The two places a crate is served, https only, the first recorded. */
+    char *urls[2];
+    char checksum[65];
+} CbsLockEntry;
+typedef struct {
+    CbsLockEntry *entries;
+    size_t count;
+} CbsLockList;
+/* Parse Cargo.lock text into the crates.io crates it pins, sorted by name.
+ * Refuses by name, with the dependency first in the message. */
+int cbs_lock_parse_cargo(const char *text, size_t length, CbsLockList *list,
+                         char *error, size_t size);
+/* Read the named lockfile out of a verified archive, never writing outside a
+ * scratch directory made under SCRATCH_PARENT. */
+int cbs_lock_read_archive(const char *archive_path, const char *member,
+                          const char *scratch_parent, CbsLockList *list,
+                          char *error, size_t size, const char *recipe_path,
+                          const char *recipe_source, CbsLocation location);
+void cbs_lock_list_destroy(CbsLockList *list);
+/* Unpack one verified crate archive into INTO/NAME-VERSION and give it the
+ * checksum file cargo wants for a directory source. */
+int cbs_lock_unpack_crate(const CbsLockEntry *entry, const char *archive_path,
+                          const char *into, const char *scratch_parent,
+                          char *error, size_t size, const char *recipe_path,
+                          const char *recipe_source, CbsLocation location);
+/* Write INTO.config.toml, the cargo source replacement for that tree. */
+int cbs_lock_write_config(const char *into, char *error, size_t size);
 /* Read named source declarations from the package AST. */
 int cbs_sources_from_document(const CbsNode *document, CbsSourceSet *sources);
 /* Release source declarations and their cache bindings. */

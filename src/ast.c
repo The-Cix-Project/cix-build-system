@@ -116,3 +116,85 @@ const char *cbs_verbatim_relative_path(const CbsNode *item) {
     }
     return relative;
 }
+
+/* One path that stays where it is put: not empty, not absolute, no empty, `.`
+ * or `..` component, no backslash or control byte.  Written here for the same
+ * reason as cbs_verbatim_relative_path. */
+static int plain_relative_path(const char *path) {
+    const char *part;
+
+    if (path == NULL || path[0] == '\0' || path[0] == '/' ||
+        path[strlen(path) - 1] == '/')
+        return 0;
+    for (part = path; *part != '\0'; ++part)
+        if (*part == '\\' || (unsigned char)*part < 0x20 || *part == 0x7f)
+            return 0;
+    for (part = path; *part != '\0';) {
+        const char *end = strchr(part, '/');
+        size_t length = end != NULL ? (size_t)(end - part) : strlen(part);
+        if (length == 0 || (length == 1 && part[0] == '.') ||
+            (length == 2 && strncmp(part, "..", 2) == 0))
+            return 0;
+        part = end != NULL ? end + 1 : part + length;
+    }
+    return 1;
+}
+
+const char *cbs_lock_property(const CbsNode *lock, const char *name) {
+    size_t index;
+
+    if (lock == NULL || lock->kind != CBS_NODE_LOCK)
+        return NULL;
+    for (index = 0; index < lock->child_count; ++index)
+        if (lock->children[index]->name != NULL &&
+            strcmp(lock->children[index]->name, name) == 0)
+            return lock->children[index]->value;
+    return NULL;
+}
+
+const char *cbs_lock_into_relative(const CbsNode *lock) {
+    static const char prefix[] = "${build}/";
+    const char *into = cbs_lock_property(lock, "into");
+
+    if (into == NULL || strncmp(into, prefix, sizeof(prefix) - 1) != 0 ||
+        strchr(into + sizeof(prefix) - 1, '$') != NULL ||
+        !plain_relative_path(into + sizeof(prefix) - 1))
+        return NULL;
+    return into + sizeof(prefix) - 1;
+}
+
+int cbs_lock_member(const CbsNode *lock, const char *name, const char *version,
+                    char *output, size_t size) {
+    const char *file = cbs_lock_property(lock, "file");
+    size_t used = 0;
+
+    if (file == NULL || name == NULL || version == NULL || size == 0)
+        return 0;
+    while (*file != '\0') {
+        const char *text = NULL;
+        size_t length = 1;
+        if (strncmp(file, "${name}", 7) == 0) {
+            text = name;
+            length = 7;
+        } else if (strncmp(file, "${version}", 10) == 0) {
+            text = version;
+            length = 10;
+        } else if (*file == '$') {
+            return 0;
+        }
+        if (text != NULL) {
+            size_t count = strlen(text);
+            if (used + count >= size)
+                return 0;
+            memcpy(output + used, text, count);
+            used += count;
+        } else {
+            if (used + 1 >= size)
+                return 0;
+            output[used++] = *file;
+        }
+        file += length;
+    }
+    output[used] = '\0';
+    return plain_relative_path(output);
+}

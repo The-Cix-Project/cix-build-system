@@ -12,6 +12,15 @@ the correct state until a helper has an approved exception record.
 ADR-0004 requires a review quarterly and at every release. Each entry records
 its date, the search scope, what matched, and the decision.
 
+- 2026-12-26 (v0.1.140): the same searches again, `src/` and the grammar: no
+  `helper` node kind, keyword or production (0). `lock` reads a lockfile and
+  unpacks archives with the engine's own archive code and runs no native code of
+  a package's; it is a language construct, not a helper. The corpus at `origin/main`
+  `9936831c`, 3652 definitions across 320 packages: 0 with a `helper` operation,
+  and the word in 139 recipes, down from 140 and not individually read. None
+  declares `lock`. Trackers: no new native-helper ticket; #334 is a language
+  construct. Decision: registry
+  remains empty.
 - 2026-12-23 (v0.1.139): the same searches again. `src/`: no `helper` node kind
   or keyword (0). Grammar: no `helper` production (0). The corpus at
   `origin/main` `ab83ea62`, 3420 definitions across 319 packages: 0 with a

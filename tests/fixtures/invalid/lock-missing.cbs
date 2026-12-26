@@ -1,0 +1,15 @@
+package "p" {
+    version "1"
+    release 1
+    format "cixpkg"
+    sources {
+        main "p" {
+            url "https://example.test/p-1.tar.gz"
+            sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+    }
+    lock "cargo" { source "p" file "Cargo.lock" }
+    build {
+        mkdir "${dest}/usr"
+    }
+}

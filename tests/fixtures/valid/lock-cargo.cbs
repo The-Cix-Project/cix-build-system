@@ -1,0 +1,24 @@
+package "p" {
+    version "1"
+    release 1
+    format "cixpkg"
+    sources {
+        main "p" {
+            url "https://example.test/p-1.tar.gz"
+            sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+    }
+    lock "cargo" {
+        source "p"
+        file "p-${version}/Cargo.lock"
+        into "${build}/vendor"
+    }
+    lock "cargo" {
+        source "p"
+        file "other/Cargo.lock"
+        into "${build}/vendor-two"
+    }
+    build {
+        mkdir "${dest}/usr"
+    }
+}

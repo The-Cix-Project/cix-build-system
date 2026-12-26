@@ -52,6 +52,7 @@ toolchain|tail|toolchain "gcc" { reason "r" }|toolchain "gcc" { reason "" }|"too
 tools|tail|requires { build { compiler "tcc" } } tools { compiler alias "cc" }|tools { compiler alias "a/b" }|"tools":[{"kind":"compiler","policy":"alias","source":"cc"}]|metadata tool_policy compiler alias cc||
 metadata|tail|metadata { "k" "v" }|metadata { "" "v" }|"metadata":{"k":"v"}|-||manifest: metadata is recipe-author annotation; no artifact records it
 verbatim|tail|verbatim file "${dest}/x"|verbatim file "${dest}/*"|"verbatim":["x"]|-||manifest: the declaration is recorded nowhere in the artifact; once packaged, the per-file digest already fixes the bytes (ADR-0040)
+lock|tail|lock "cargo" { source "m" file "f" into "${build}/v" }|lock "cargo" { source "m" file "../f" into "${build}/v" }|"locks":[{"kind":"cargo","source":"m","file":"f","into":"build/v"}]|-||manifest: a lock is recorded as one metadata lock-source line per crate it resolves, and this row's lock (the shared payload, read as a lockfile) pins none; tests/lock-test.sh asserts the lines (ADR-0041)
 privileged|tail|privileged file "${dest}/x" mode 04711|privileged file "${dest}/x" mode 0755|-|f 4711 1 @XSHA@ x|04711|explain: a privileged allowance is not reported by explain; its effect is the staged entry's mode, which the typed manifest retains
 ROWS
 

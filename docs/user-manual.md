@@ -1,6 +1,6 @@
 # CBS user manual
 
-This manual describes CBS v0.1.139 and the CPDL 1.0/CIXPKG v2 interfaces shipped
+This manual describes CBS v0.1.140 and the CPDL 1.0/CIXPKG v2 interfaces shipped
 with that release. For an installed system, confirm the binary with
 `cbs --version`; keep the executable, `libcbs.a`, and `cbs/cbs.h` from the same
 release when embedding the library.
@@ -626,6 +626,7 @@ expected versus actual exit status.
 | `CBS-E1024` | 2 | `--output` and `--output-dir` were both given. |
 | `CBS-E1025` | 2 | `--jobs` is not a positive integer. |
 | `CBS-E1026` | 2 | `--limit-address-space-mb` is not a non-negative integer. |
+| `CBS-E1027` | 3 | `cbs lock` refused a lockfile, or could not read it from its archive; the message names the dependency first. |
 | `CBS-E4000` | 3 | A runtime operation or `check` case failed while diagnostics are machine-readable (`--diagnostics=jsonl`). The captured text of the underlying located failure is this envelope's message. |
 
 Codes are append-only: once assigned, a code keeps its meaning, and a new
@@ -979,6 +980,34 @@ build, writing no artifact, with `CPDL-E4007` and the path and stage if the byte
 changed or the file is gone. `strip-debug` skips declared files. The declaration
 changes the build fingerprint like any other part of the recipe, and an engine that
 does not know the keyword refuses the recipe.
+
+A source that holds the project's own lockfile is declared with `lock`, so the
+recipe names what the project pins instead of copying every crate into itself
+(ADR-0041, #334):
+
+```cbs
+lock "cargo" {
+    source "vaultwarden"
+    file "vaultwarden-${version}/Cargo.lock"
+    into "${build}/vendor"
+}
+```
+
+`file` is one path inside the source's archive (`${name}` and `${version}` are the
+only variables it may use, so a `revise` of the version moves it), and `into` is
+where the vendored tree goes, beneath `${build}`. `cbs lock RECIPE --source
+NAME=ARCHIVE` reads each declared lock out of the verified archive and prints
+`{"schema":"cbs.lock/v1","locks":[...]}` with, for every crate, `name`
+(`NAME-VERSION`), `urls` (https), `checksum` as `{kind, value}` and `place`; a
+composer fetches those by checksum and hands them in as it does any source, and a
+refused lock exits 3 with the dependency named first on stderr, as `CBS-E1027`.
+`cbs build` runs the same reader, unpacks each crate to `into/NAME-VERSION` with a
+`.cargo-checksum.json`, and writes `INTO.config.toml`, a cargo source replacement
+with `[net] offline = true`, which the recipe passes as `cargo build --locked
+--config "${build}/vendor.config.toml"`. The manifest records each resolved crate
+as `lock-source`. Stage 1 reads crates.io only and refuses a `git+` dependency,
+another registry, a missing checksum, and a crate that does not unpack to one
+directory named for it. `cbs explain --json` lists the declarations as `locks`.
 
 `copy` is not recursive. `move` stays within the CBS filesystem and does not
 fall back to copy-and-delete across filesystems. `remove tree` is required for

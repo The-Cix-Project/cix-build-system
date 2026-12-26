@@ -121,6 +121,22 @@ artifact. An engine that does not know the keyword refuses a recipe that uses it
 so the engine that runs `explain` at publish and the engine that runs `build` must
 both be on a release that has it before any recipe declares one.
 
+A package may declare that a source holds the project's own lockfile, `lock
+"cargo" { source … file … into … }` (ADR-0041, #334). `cbs explain --json` reports
+each as an entry of a top-level `locks` array (`kind`, `source`, `file`, `into`
+relative to the workspace), an empty array when there are none; `explain` needs no
+archive. After the main archive verifies, `cbs lock RECIPE --source NAME=ARCHIVE
+[--source …]`, one `--source` per archive, answers with `{"schema":"cbs.lock/v1",
+"locks":[{…,"entries":[{"name","origin","urls","checksum":{"kind","value"},
+"place"}]}]}`, sorted by name, `urls` https only (the first is recorded). The
+archive is read by content, so a download named `.src` works. A composer fetches
+each entry by its checksum into the cache `cbs build` is given (`--cache`, files
+named by SHA-256), exactly as for a declared source, because the build has no
+network of its own: a crate that is neither cached nor handed in stops the build,
+naming it. A refused lock exits 3 with the dependency named first on stderr
+(`CBS-E1027`) and prints nothing on stdout. The manifest carries one `metadata
+lock-source NAME URL sha256:VALUE` line per resolved crate.
+
 The address-space ceiling every recipe command runs under is 8192 MiB unless the
 composer says otherwise, and address space is not memory: V8 and WebAssembly
 reserve about 10 GiB per WebAssembly memory however little they use, so a node

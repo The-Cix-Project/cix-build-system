@@ -1,6 +1,7 @@
 # ADR-0041: A recipe reads a project's own lockfile
 
-- Status: **Proposed**, 2026-12-23. The owner accepted the platform side (Cix ADR-0430,
+- Status: **Accepted**, 2026-12-26, and implemented in the release that closes #334.
+  Proposed 2026-12-23. The owner accepted the platform side (Cix ADR-0430,
   stage 1, "yes, go ahead with stage 1"), relayed by the Cix maintainer. The CBS
   shape below was proposed by the CBS session and agreed by the Cix maintainer for
   cixd's use the same day. The owner has not read this text.
