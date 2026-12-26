@@ -1,0 +1,57 @@
+#!/bin/sh
+# The gate as the test box runs it: one command, ending 0 or not.
+#
+# It runs the whole gate three ways (this machine's umask 0002, under the 8 GiB
+# address-space cap a recipe's check phase gives its children (#325), and under
+# umask 022), keeps make's own exit status, and then fails for any SKIP that
+# is not on the list below. A suite that skips itself for something the box
+# should have had ends green and proves nothing; that is the trap this closes.
+#
+# A skip is allowed only when it is by design:
+#   upstream smoke test   needs CBS_UPSTREAM_CACHE, a real-package qualification
+#                         that is run by hand and is not part of the gate.
+# limit-option-test skips under a hard limit below 8 GiB; none of the runs
+# here set one lower, so it must RUN, and a skip of it fails.
+#
+# BOX_GATE overrides the gate command, for testing this script.
+set -u
+
+gate=${BOX_GATE:-make -j1 test}
+allowed='^upstream smoke test: SKIP '
+out=$(mktemp -d "${TMPDIR:-/tmp}/cbs-box.XXXXXX") || exit 2
+trap 'rm -rf "$out"' EXIT HUP INT TERM
+failed=0
+
+run() {
+    name=$1
+    shift
+    if sh -c "$*" >"$out/$name.log" 2>&1; then
+        status=0
+    else
+        status=$?
+    fi
+    if [ "$status" -ne 0 ]; then
+        echo "box: $name: the gate exited $status" >&2
+        tail -n 20 "$out/$name.log" >&2
+        failed=1
+        return
+    fi
+    unexpected=$(grep -E 'SKIP' "$out/$name.log" | grep -Ev "$allowed" || true)
+    if [ -n "$unexpected" ]; then
+        echo "box: $name: a group skipped itself and is not on the list:" >&2
+        echo "$unexpected" >&2
+        failed=1
+        return
+    fi
+    echo "box: $name: gate passed, no unlisted skip"
+}
+
+run umask-0002 "umask 0002; $gate"
+run limit-8GiB "umask 0002; ulimit -v 8388608; $gate"
+run umask-022 "umask 022; $gate"
+
+if [ "$failed" -ne 0 ]; then
+    echo "box: FAIL" >&2
+    exit 1
+fi
+echo "box: PASS (the gate passed three ways and no group skipped but by design)"

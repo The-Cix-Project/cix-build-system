@@ -62,6 +62,7 @@ different project, not a CBS source cache.
 ```sh
 make                 # version-check + ./cbs + libcbs.a     (TCC only)
 make -j1 test        # the full gate: 60 test groups, offline-clean
+sh tests/box         # the test box's one command: the gate three ways (umask 0002, 8 GiB cap, umask 022), fails on any unlisted SKIP
 make clean
 make install PREFIX=/usr/local   # cbs, libcbs.a, cbs/cbs.h, cbs.pc
 ```
