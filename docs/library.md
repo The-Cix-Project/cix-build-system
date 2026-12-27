@@ -26,8 +26,10 @@ take the value instead (`0` detects, a positive number is used exactly, with no
 cap), which is how to keep the old behaviour: pass `1`. No struct layout
 changed, so `CBS_ABI_VERSION` did not.
 
-The address-space ceiling of a recipe command is 8192 MiB by default, set through
-`limits.address_space_mb` of the execution context, which the standalone entry
+Each default in `limits` is capped at the inherited hard limit. An explicit
+value above it fails before exec and reports the resource and inherited value
+on standard error. The address-space default starts at 8192 MiB. To override
+it, set `limits.address_space_mb` in the execution context, which the standalone entry
 points never set. `cbs_build_standalone_with_limits` and
 `cbs_build_standalone_outputs_with_limits` take the value alongside `jobs`: `0`
 keeps the default, `CBS_LIMIT_UNLIMITED` sets no limit and the command inherits

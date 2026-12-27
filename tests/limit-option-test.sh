@@ -24,7 +24,7 @@ esac
 
 printf '%s\n' 'package "p" {' '    version "1"' '    release 1' \
     '    format "cixpkg"' \
-    '    build { run "cat" { "/proc/self/limits" stdout file "${dest}/limits" } }' \
+    '    build { run "cat" { "/proc/self/limits" timeout 60s stdout file "${dest}/limits" } }' \
     '}' >"$root/recipe.cbs"
 
 # On failure say what the last build printed: this test also runs inside a
@@ -50,63 +50,83 @@ seen() { grep 'Max address space' "$root/$1-ws/dest/limits" | tr -s ' ' | sed 's
 own=$(grep 'Max address space' /proc/self/limits | tr -s ' ' | sed 's/ *$//')
 mib() { echo "Max address space $(($1 * 1048576)) $(($1 * 1048576)) bytes"; }
 
-# This test may itself run under a hard address-space limit: a recipe's `check`
-# phase is a child of cbs, which gives it the 8 GiB default, and a hard limit can
-# only be lowered by a process without CAP_SYS_RESOURCE.  So nothing here may
-# assume a value above that limit can be set; what such a value does is
-# asserted as a refusal instead.  A limit below the 8 GiB default leaves nothing
-# for this test to say, because even the default cannot be applied.
-hard=$(ulimit -Hv)
-if [ "$hard" != unlimited ]; then
-    [ "$hard" -ge 8388608 ] || {
-        echo "limit option tests: SKIP (this process is hard-limited to $((hard / 1024)) MiB, below the 8192 MiB default)"
-        exit 0
-    }
-fi
+# Compare both columns with the inherited hard limit in kernel units.
+# Shells count file blocks differently, so read the byte count from procfs.
+(
+    ulimit -Sf 1048576 && ulimit -Hf 1048576 || fail 'cannot cap file size'
+    bytes=$(awk '/^Max file size / {print $5}' /proc/self/limits)
+    built files || fail 'build under a file size cap failed'
+    grep -Eq "^Max file size +$bytes +$bytes +bytes" "$root/files-ws/dest/limits" ||
+        fail "expected both file size limits to be $bytes bytes"
+)
+(
+    ulimit -Sn 512 && ulimit -Hn 512 || fail 'cannot cap open files'
+    # The timeout would give 61 CPU seconds without this lower ceiling.
+    ulimit -t 30 || fail 'cannot cap CPU time'
+    built descriptors || fail 'build under open file and CPU caps failed'
+    limits=$root/descriptors-ws/dest/limits
+    grep -Eq '^Max open files +512 +512 +' "$limits" ||
+        fail 'expected both open file limits to be 512'
+    grep -Eq '^Max cpu time +30 +30 +seconds' "$limits" ||
+        fail 'expected both CPU limits to be 30 seconds'
+    processes=$(awk '/^Max processes / {print $4}' /proc/self/limits)
+    if [ "$processes" = unlimited ] || [ "$processes" -gt 4096 ]; then
+        processes=4096
+    fi
+    grep -Eq "^Max processes +$processes +$processes +" "$limits" ||
+        fail "expected both process limits to be $processes"
+)
 
-# The default is unchanged.
+hard=$(awk '/^Max address space / {print $5}' /proc/self/limits)
+default_bytes=8589934592
+cap=4096
+if [ "$hard" != unlimited ] && [ "$hard" -lt "$default_bytes" ]; then
+    default_bytes=$hard
+    if [ "$hard" -lt $((cap * 1048576)) ]; then
+        cap=$((hard / 1048576))
+    fi
+fi
+lower=$((cap / 2))
 built default || fail 'a build without the option failed'
-[ "$(seen default)" = "$(mib 8192)" ] ||
-    fail "the default ceiling is not 8192 MiB: $(seen default)"
+[ "$(seen default)" = "Max address space $default_bytes $default_bytes bytes" ] ||
+    fail "wrong default ceiling: $(seen default)"
 
 # An explicit value is used as given, higher or lower, in both spellings.
 if [ "$hard" = unlimited ]; then
     built raised --limit-address-space-mb 16384 || fail '--limit-address-space-mb 16384 was refused'
     [ "$(seen raised)" = "$(mib 16384)" ] ||
         fail "16384 gave: $(seen raised)"
-else
-    # Above an inherited hard limit the command cannot be started, and says only
-    # that it exited 125: recorded behaviour, not a feature.
-    if built over --limit-address-space-mb $((hard / 1024 + 1024)); then
-        fail "a value above the inherited hard limit was accepted"
-    fi
-    [ ! -e "$root/over.cixpkg" ] || fail 'an artifact was written for a value above the inherited limit'
 fi
-built lowered --limit-address-space-mb=4096 || fail '--limit-address-space-mb=4096 was refused'
-[ "$(seen lowered)" = "$(mib 4096)" ] ||
-    fail "4096 gave: $(seen lowered)"
+built lowered --limit-address-space-mb="$cap" || fail 'explicit ceiling was refused'
+[ "$(seen lowered)" = "$(mib "$cap")" ] ||
+    fail "$cap gave: $(seen lowered)"
 # In last position, where an option the parser does not assign would fall into
 # its --events catch-all.
-built last --events jsonl --limit-address-space-mb 2048 ||
+built last --events jsonl --limit-address-space-mb "$lower" ||
     fail '--limit-address-space-mb after --events was refused'
-[ "$(seen last)" = "$(mib 2048)" ] ||
-    fail "2048 after --events gave: $(seen last)"
+[ "$(seen last)" = "$(mib "$lower")" ] ||
+    fail "$lower after --events gave: $(seen last)"
 
 # Zero sets no limit, so the child has what the composer has.
 built none --limit-address-space-mb 0 || fail '--limit-address-space-mb 0 was refused'
 [ "$(seen none)" = "$own" ] ||
     fail "0 gave '$(seen none)', expected what the composer has: '$own'"
-# Including when the composer is itself capped: nothing is raised, because a
-# build has no capability to, and lowering still works under it.
-mkdir "$root/capped-ws" "$root/capped-low-ws"
-sh -c "ulimit -v 8388608; exec \"$absolute_cbs\" build \"$root/recipe.cbs\" --arch x86_64 --staged \"$root/capped-ws\" --output \"$root/capped.cixpkg\" --limit-address-space-mb 0" \
-    >/dev/null 2>&1 || fail '0 under a capped composer failed'
-[ "$(seen capped)" = "$(mib 8192)" ] ||
-    fail "0 under an 8 GiB composer should inherit 8 GiB, got: $(seen capped)"
-sh -c "ulimit -v 8388608; exec \"$absolute_cbs\" build \"$root/recipe.cbs\" --arch x86_64 --staged \"$root/capped-low-ws\" --output \"$root/capped-low.cixpkg\" --limit-address-space-mb 2048" \
-    >/dev/null 2>&1 || fail 'a lower value under a capped composer failed'
-[ "$(seen capped-low)" = "$(mib 2048)" ] ||
-    fail "2048 under an 8 GiB composer gave: $(seen capped-low)"
+(
+    ulimit -v "$((cap * 1024))" || fail 'cannot cap address space'
+    built capped || fail 'default under a capped composer failed'
+    [ "$(seen capped)" = "$(mib "$cap")" ] || fail "default gave: $(seen capped)"
+    built inherit --limit-address-space-mb 0 || fail '0 under a capped composer failed'
+    [ "$(seen inherit)" = "$(mib "$cap")" ] || fail "0 gave: $(seen inherit)"
+    built capped-low --limit-address-space-mb "$lower" || fail 'lower ceiling failed'
+    [ "$(seen capped-low)" = "$(mib "$lower")" ] || fail "lower gave: $(seen capped-low)"
+
+    status=0
+    built over --limit-address-space-mb "$((cap + 1))" || status=$?
+    [ "$status" -eq 3 ] || fail "above the inherited limit exited $status, expected 3"
+    grep -Fq "RLIMIT_AS exceeds inherited hard limit $((cap * 1048576)) bytes" "$last_err" ||
+        fail 'missing address-space limit or inherited byte count'
+    [ ! -e "$root/over.cixpkg" ] || fail 'an artifact was written for a value above the inherited limit'
+)
 
 # Anything that is not a plain non-negative integer is a usage error, exit 2.
 for bad in -1 abc 1.5 3x +3 99999999999999999999 ' 3'; do
@@ -133,9 +153,4 @@ done
 [ "$(fingerprint_of default)" = "$("$absolute_cbs" fingerprint "$root/recipe.cbs" --arch x86_64 | sed -n 's/^fingerprint //p')" ] ||
     fail 'cbs fingerprint disagrees with the build'
 
-if [ "$hard" = unlimited ]; then
-    raised_text='raised and lowered as given'
-else
-    raised_text='lowered as given, a value above the inherited cap refused'
-fi
-echo "limit option tests: PASS (default 8 GiB, $raised_text, 0 inherits, bad values refused, the fingerprint ignores it)"
+echo "limit option tests: PASS (defaults respect hard limits, explicit excess refused, 0 inherits, bad values refused, the fingerprint ignores it)"

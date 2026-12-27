@@ -158,33 +158,67 @@ static void forward_interrupt(int signal_number) {
         kill(-active_child, SIGTERM);
 }
 
-static int apply_limit(int resource, long value, long default_value,
-                       unsigned long multiplier) {
+/* Before exec and before redirecting stderr to the recipe, explain exit 125
+ * to the composer. Avoid stdio locks inherited across fork. */
+static void report_limit(const char *name, rlim_t hard, const char *unit) {
+    static const char reason[] = " exceeds inherited hard limit ";
+    char message[128], digits[sizeof(rlim_t) * CHAR_BIT];
+    size_t length = strlen(name), count = 0;
+
+    memcpy(message, name, length);
+    memcpy(message + length, reason, sizeof(reason) - 1);
+    length += sizeof(reason) - 1;
+    do {
+        digits[count++] = (char)('0' + hard % 10);
+        hard /= 10;
+    } while (hard != 0);
+    while (count != 0)
+        message[length++] = digits[--count];
+    memcpy(message + length, unit, strlen(unit));
+    length += strlen(unit);
+    message[length++] = '\n';
+    (void)write(STDERR_FILENO, message, length);
+}
+
+static int apply_limit(int resource, const char *name, long value,
+                       long default_value, unsigned long multiplier,
+                       const char *unit) {
     struct rlimit limit;
     unsigned long long selected = value > 0 ? (unsigned long long)value
                                             : (unsigned long long)default_value;
-    if (selected > (unsigned long long)RLIM_INFINITY / multiplier)
+    if (getrlimit(resource, &limit) != 0)
         return 0;
-    limit.rlim_cur = limit.rlim_max = (rlim_t)(selected * multiplier);
+    /* Compare before multiplying. Keep a lower hard limit exactly, even
+     * when it is not a whole number of MiB. */
+    if (selected > (unsigned long long)limit.rlim_max / multiplier) {
+        if (limit.rlim_max == RLIM_INFINITY)
+            return 0; /* Conversion overflow, not an inherited cap. */
+        if (value > 0) {
+            report_limit(name, limit.rlim_max, unit);
+            return 0;
+        }
+    } else {
+        limit.rlim_max = (rlim_t)(selected * multiplier);
+    }
+    limit.rlim_cur = limit.rlim_max;
     return setrlimit(resource, &limit) == 0;
 }
 
 static int apply_child_limits(const CbsExecutionContext *context,
                               long timeout_ms) {
-    long cpu = context->limits.cpu_seconds;
-    if (cpu <= 0)
-        cpu = timeout_ms > 0 ? (timeout_ms + 999) / 1000 + 1 : 86400;
-    /* No address-space limit is set at all, rather than infinity: raising a
-     * hard limit needs CAP_SYS_RESOURCE a build does not have, so the child must
-     * simply inherit what the process already has (#324). */
+    long default_cpu = timeout_ms > 0 ? (timeout_ms - 1) / 1000 + 2 : 86400;
+    /* CBS_LIMIT_UNLIMITED leaves both inherited limits alone (#324). */
     return (context->limits.address_space_mb == CBS_LIMIT_UNLIMITED ||
-            apply_limit(RLIMIT_AS, context->limits.address_space_mb, 8192,
-                        1024UL * 1024UL)) &&
-           apply_limit(RLIMIT_FSIZE, context->limits.file_size_mb, 16384,
-                       1024UL * 1024UL) &&
-           apply_limit(RLIMIT_CPU, cpu, cpu, 1) &&
-           apply_limit(RLIMIT_NOFILE, context->limits.open_files, 4096, 1) &&
-           apply_limit(RLIMIT_NPROC, context->limits.processes, 4096, 1);
+            apply_limit(RLIMIT_AS, "RLIMIT_AS", context->limits.address_space_mb,
+                        8192, 1024UL * 1024UL, " bytes")) &&
+           apply_limit(RLIMIT_FSIZE, "RLIMIT_FSIZE", context->limits.file_size_mb,
+                       16384, 1024UL * 1024UL, " bytes") &&
+           apply_limit(RLIMIT_CPU, "RLIMIT_CPU", context->limits.cpu_seconds,
+                       default_cpu, 1, " seconds") &&
+           apply_limit(RLIMIT_NOFILE, "RLIMIT_NOFILE", context->limits.open_files,
+                       4096, 1, "") &&
+           apply_limit(RLIMIT_NPROC, "RLIMIT_NPROC", context->limits.processes,
+                       4096, 1, "");
 }
 
 /* Build the child's descriptor table instead of inheriting it.  CBS already
@@ -202,7 +236,8 @@ static void close_inherited_descriptors(void) {
     struct dirent *entry;
     int keep;
     if (directory == NULL) {
-        /* No procfs: fall back to the ceiling apply_child_limits installs. */
+        /* A lower NOFILE does not close descriptors already open. Keep
+         * scanning up to the standalone default even under a lower cap. */
         int descriptor;
         for (descriptor = STDERR_FILENO + 1; descriptor < 4096; ++descriptor)
             close(descriptor);

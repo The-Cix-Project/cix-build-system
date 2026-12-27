@@ -710,8 +710,12 @@ policy and must appear in the diagnostic.
 Every directly executed child also receives resource ceilings before `execve`:
 address space, individual file size, CPU time, open file descriptors, and
 process count. Standalone defaults are 8192 MiB, 16384 MiB, 24 hours, 4096
-descriptors, and 4096 processes respectively. The composer owns these
-ceilings: an embedder may set any of them through the execution context, and the
+descriptors, and 4096 processes respectively. Each default, including a CPU
+ceiling derived from a timeout, is reduced to the inherited hard limit if lower.
+An explicit value above that limit fails before exec with child status 125.
+CBS writes the resource name and inherited hard limit to standard error, in
+bytes for sizes and seconds for CPU time. An embedder may set any ceiling
+through the execution context, and the
 address-space ceiling may also be removed, with `CBS_LIMIT_UNLIMITED`, in which
 case no address-space limit is set and the child inherits what the process has.
 The default exists to bound a runaway build, but address space is not memory:

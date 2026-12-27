@@ -137,8 +137,10 @@ naming it. A refused lock exits 3 with the dependency named first on stderr
 (`CBS-E1027`) and prints nothing on stdout. The manifest carries one `metadata
 lock-source NAME URL sha256:VALUE` line per resolved crate.
 
-The address-space ceiling every recipe command runs under is 8192 MiB unless the
-composer says otherwise, and address space is not memory: V8 and WebAssembly
+CBS lowers each default resource ceiling to the inherited hard limit if needed.
+An explicit request above it fails with the resource name and inherited value
+on standard error. The default address-space ceiling is 8192 MiB before this
+adjustment. Address space is not memory. V8 and WebAssembly
 reserve about 10 GiB per WebAssembly memory however little they use, so a node
 build fails under the default at under 1 GiB resident (#324). A composer that
 bounds builds by cgroup should pass `build --limit-address-space-mb 0`, which

@@ -368,8 +368,13 @@ mask. A composer that runs builds side by side, and so knows each one's share,
 should pass `--jobs`. A value that is not a positive integer is
 refused with `CBS-E1025`.
 
-`--limit-address-space-mb N` sets the address-space ceiling every recipe command
-runs under, which is 8192 MiB unless told otherwise. Address space is not memory:
+CBS caps each default for address space, file size, CPU time, open files and
+processes at the corresponding hard limit it inherited. This also applies to
+CPU time derived from a command timeout.
+
+`--limit-address-space-mb N` sets the address-space ceiling for every recipe
+command. The default is 8192 MiB or the inherited hard limit if lower.
+Address space is not memory.
 V8 and WebAssembly reserve far more than they use, about 10 GiB per WebAssembly
 memory whatever its declared size, so a node build such as a yarn 4 install dies
 under the default at under 1 GiB of real memory. A composer that bounds a build's
@@ -377,8 +382,9 @@ memory by cgroup, as cixd does, should pass `0`. `0` sets no limit at all and do
 not set infinity: raising a hard limit needs a capability a build does not have,
 so a command simply inherits what CBS has, and if CBS is itself capped, `0` leaves
 that cap in place. Any other value is that many MiB, higher or lower than the
-default, and a value above a cap CBS inherited fails the command, with a status of
-125 and no better explanation. A value that is not a non-negative integer is
+default. A request above the inherited hard limit fails before the command
+runs. The child exits 125 and reports `RLIMIT_AS` and the inherited limit in
+bytes on standard error. A value that is not a non-negative integer is
 refused with `CBS-E1026`. Like `${jobs}` it is policy and not an input: it is not
 in the build fingerprint.
 

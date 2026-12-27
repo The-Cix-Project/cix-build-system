@@ -10,8 +10,7 @@
 # A skip is allowed only when it is by design:
 #   upstream smoke test   needs CBS_UPSTREAM_CACHE, a real-package qualification
 #                         that is run by hand and is not part of the gate.
-# limit-option-test skips under a hard limit below 8 GiB; none of the runs
-# here set one lower, so it must RUN, and a skip of it fails.
+# limit-option-test exercises inherited caps even below 8 GiB.
 #
 # BOX_GATE overrides the gate command, for testing this script.
 set -u
