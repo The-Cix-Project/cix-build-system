@@ -3,6 +3,7 @@ CFLAGS := -std=c11 -Wall -Wextra -Werror -pedantic
 CPPFLAGS := -Isrc
 CBS_VERSION ?= $(shell sed -n '1p' VERSION 2>/dev/null || printf '%s' 'unknown')
 CPPFLAGS += -DCBS_VERSION=\"$(CBS_VERSION)\"
+CPPFLAGS += -DZSTD_DISABLE_DEPRECATE_WARNINGS
 
 SOURCES := \
 	src/ast.c \

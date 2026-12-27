@@ -103,6 +103,7 @@ refuse() { # refuse LABEL EXPECTED-TEXT  (the lock body is on stdin)
     "$absolute_cbs" lock "$root/good.cbs" --source "proj=$root/proj.tar.gz" >"$root/$label.out" 2>"$root/$label.err" || status=$?
     [ "$status" -eq 3 ] || fail "$label: exited $status, expected 3"
     [ ! -s "$root/$label.out" ] || fail "$label: printed an answer for a refused lock"
+    grep -qF 'CBS-E1027' "$root/$label.err" || fail "$label: expected CBS-E1027: $(cat "$root/$label.err")"
     grep -qF -- "$expected" "$root/$label.err" || fail "$label: the refusal lacks '$expected': $(cat "$root/$label.err")"
 }
 entry gitdep 1.0.0 'git+https://example.invalid/g.git?rev=abc#abc' "$serde" |
@@ -114,6 +115,26 @@ entry shortsum 1.0.0 "$registry" abc | refuse shortsum 'dependency `shortsum`: h
 entry upper 1.0.0 "$registry" "$(printf %s "$serde" | tr a-f A-F)" | refuse uppersum 'dependency `upper`: has a checksum'
 entry 'bad/name' 1.0.0 "$registry" "$serde" | refuse badname 'dependency `bad/name`: is not a crate name cargo allows'
 entry badver '../1' "$registry" "$serde" | refuse badversion 'dependency `badver`: has a version that is not a plain semver string'
+
+# The limits are in src/lock.c: valid_crate_name and valid_crate_version each
+# refuse a length over 64. Both sides are tried, 64 passes and 65 is refused, so
+# a limit moved to 63 fails the passing row and one moved to 65 fails the
+# refusal. The 65th character is a valid digit, so only the length is tested.
+accept() {
+    entry "$1" "$2" "$registry" "$serde" | lock
+    "$absolute_cbs" lock "$root/good.cbs" --source "proj=$root/proj.tar.gz" --json >"$root/answer.json" ||
+        fail "cbs lock refused $1-$2"
+    grep -qF "\"name\":\"$1-$2\"" "$root/answer.json" || fail "cbs lock lost $1-$2"
+}
+name64=$(printf 'c%063d' 0)
+version64=$(printf '1.0.0+%058d' 0)
+accept "$name64" 1.0.0
+entry "${name64}0" 1.0.0 "$registry" "$serde" |
+    refuse name65 "dependency \`${name64}0\`: is not a crate name cargo allows"
+accept longver "$version64"
+entry longver "${version64}0" "$registry" "$serde" |
+    refuse version65 'dependency `longver`: has a version that is not a plain semver string'
+
 { entry twice 1.0.0 "$registry" "$serde"; entry twice 1.0.0 "$registry" "$bzip"; } |
     refuse duplicate 'dependency `twice`: is pinned twice at version 1.0.0'
 { i=0; while [ $i -lt 8193 ]; do entry "c$i" 1.0.0 "$registry" "$serde"; i=$((i + 1)); done; } |
